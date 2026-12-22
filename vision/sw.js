@@ -1,12 +1,11 @@
-const VERSION='1.2.0';
+const VERSION='1.3.0';
 const prefix='ai-vision:'+self.registration.scope+':';
 const name=prefix+VERSION;
-const shell=['./','index.html','styles.css','app.js','camera.js','ocr.js','question.js','llm.js','settings.js','overlay.js','pwa.js',
+const shell=['./','index.html','styles.css','app.js','camera.js','llm.js','settings.js','pwa.js',
   'manifest.webmanifest','logo.svg','scan.svg','icons/icon-192.png','icons/icon-512.png','icons/icon-maskable-512.png',
-  'vendor/manrope-cyrillic-wght-normal.woff2','vendor/manrope-latin-wght-normal.woff2','vendor/tesseract.min.js'];
-const assets=['worker.min.js','rus.traineddata.gz','eng.traineddata.gz','tesseract-core-simd-lstm.wasm.js','tesseract-core-lstm.wasm.js'].map(x=>'vendor/'+x);
+  'vendor/manrope-cyrillic-wght-normal.woff2','vendor/manrope-latin-wght-normal.woff2'];
 const url=path=>new URL(path,self.registration.scope).href;
-const allowed=new Set([...shell,...assets].map(url));
+const allowed=new Set(shell.map(url));
 
 self.oninstall=e=>e.waitUntil((async()=>{
   const cache=await caches.open(name);
@@ -17,38 +16,28 @@ self.onactivate=e=>e.waitUntil((async()=>{
   await self.clients.claim();
 })());
 
-let warming;
-async function warm(cache) {
-  let n=0;
-  for(const path of assets){
-    if(!await cache.match(url(path))) await cache.add(new Request(url(path),{cache:'reload'}));
-    n++;
-    const clients=await self.clients.matchAll();
-    clients.forEach(c=>c.postMessage({type:'progress',percent:Math.round(n*100/assets.length)}));
-  }
-}
 self.onmessage=e=>{
   if(e.data==='activate') e.waitUntil(self.skipWaiting());
-  if(e.data==='offline') e.waitUntil((async()=>{
-    try{
-      warming??=caches.open(name).then(warm).finally(()=>warming=null);
-      await warming;
-      e.source.postMessage({type:'ready'});
-    }catch{e.source.postMessage({type:'failed'})}
-  })());
 };
 self.onfetch=e=>{
   const r=e.request;
-  if(r.method!=='GET'||!allowed.has(r.url)||r.headers.has('authorization')) return;
-  e.respondWith((async()=>{
-    const cache=await caches.open(name);
-    if(r.mode==='navigate'){
+  if(r.method!=='GET') return;
+  const scope=new URL(self.registration.scope);
+  if(r.mode==='navigate'){
+    const p=new URL(r.url);
+    if(p.origin!==scope.origin || p.pathname!==scope.pathname && p.pathname!==scope.pathname+'index.html') return;
+    e.respondWith((async()=>{
       try{
         const res=await fetch(r,{cache:'no-store'});
         if(res.ok && (await res.clone().text()).includes('data-release="'+VERSION+'"')) return res;
       }catch{}
-      return await cache.match(url('index.html'))||Response.error();
-    }
+      return await (await caches.open(name)).match(url('index.html'))||Response.error();
+    })());
+    return;
+  }
+  if(!allowed.has(r.url)||r.headers.has('authorization')) return;
+  e.respondWith((async()=>{
+    const cache=await caches.open(name);
     const hit=await cache.match(r);
     return hit || fetch(r);
   })());

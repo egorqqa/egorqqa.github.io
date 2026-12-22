@@ -1,7 +1,5 @@
-import {decode,endpoint} from '../llm.js';
-import {identity,readable,AnswerCache} from '../question.js';
-import {geometry,project} from '../overlay.js';
-import {prepare,recognize,stopOCR} from '../ocr.js';
+import {PROMPT,ask,payload,replyText,endpoint,configured} from '../llm.js';
+import {region} from '../camera.js';
 
 let count=0;
 const errors=[];
@@ -9,84 +7,69 @@ function check(condition,label){
   count++;
   if(!condition) errors.push(label);
 }
-function mustFail(fn,name){try{fn();check(false,name)}catch{check(true,name)}}
+function mustFail(fn,label){try{fn();check(false,label)}catch{check(true,label)}}
+async function mustFailAsync(promise,label){try{await promise;check(false,label)}catch{check(true,label)}}
+
 const report=document.querySelector('#report');
-function mockAPI(f){
-  const payload={question_id:f.id,...f.expected,certainty:'high',explanation:''};
-  return {choices:[{message:{content:JSON.stringify(payload)}}]};
-}
 try{
-  const fixtures=await (await fetch('./fixtures.json')).json();
-  for(const f of fixtures){
-    const lines=f.lines.map((text,i)=>({id:'L'+(i+1),text,bbox:{x0:1,y0:i*40,x1:50,y1:i*40+30},confidence:95}));
-    const api=mockAPI(f);
-    const raw=api.choices[0].message.content;
-    const out=decode(raw,f.id,lines);
-    const ids=f.expected.correct_options.flatMap(o=>o.line_ids);
-    check(out.ids.join()===ids.join() && !out.warning,f.id+' · выбранные строки');
-    const printed=f.expected.correct_options.map(o=>o.line_ids.map(id=>f.lines[Number(id.slice(1))-1]).join(' '));
-    check(JSON.stringify(out.options)===JSON.stringify(printed),f.id+' · текст вариантов под снимком');
-    check(out.status===f.expected.status && (out.status!=='answered'||out.answer===f.expected.answer),f.id+' · ответ');
-    check(readable({lines,confidence:95})===(out.status!=='insufficient_data'),f.id+' · полнота вопроса');
-    if(ids.length){
-      for(const field of ['text','line_ids']){
-        const bad=JSON.parse(raw);
-        bad.correct_options[0][field]=field==='text'?'unrelated':['L999'];
-        const result=decode(JSON.stringify(bad),f.id,lines);
-        check(!result.ids.length && !result.options.length && result.warning,f.id+' · отказ при ошибке '+field);
-      }
-    }
-  }
-  mustFail(()=>decode('oops','q1',[]),'JSON');
-  mustFail(()=>decode(mockAPI(fixtures[0]).choices[0].message.content,'q2',[]),'question_id');
-  check(endpoint({base:'https://example.org/v1/'})==='https://example.org/v1/chat/completions','Путь v1');
-  mustFail(()=>endpoint({base:'http://example.org/'}),'HTTP');
-  mustFail(()=>endpoint({base:'https://example.org/?key=x'}),'URL с параметрами');
-  check(identity([{text:'  Ё   Ж'}])===identity([{text:'ё ж'}]),'NFC');
-  check(identity([{text:'-1'}])!==identity([{text:'1'}]),'Знак числа');
-  const cache=new AnswerCache();
-  for(let i=0;i<101;i++) cache.set(i,i);
-  check(cache.get(0)===undefined&&cache.get(100)===100,'Размер кеша');
-  const now=Date.now;
-  try{Date.now=()=>now()+1800001;check(cache.get(100)===undefined,'TTL')}finally{Date.now=now}
-  for(const [vw,vh,w,h] of [[1920,1080,360,540],[720,1280,740,330],[1280,720,640,360]]){
-    for(const fit of ['cover','contain']) for(const mirror of [false,true]){
-      const g=geometry(vw,vh,w,h,{width:640,roiW:85,roiH:65},fit,mirror);
-      const box=project({x0:0,y0:g.ch/4,x1:g.cw/4,y1:g.ch/2},g);
-      const rw=Math.min(w*.85,vw*g.scale),rh=Math.min(h*.65,vh*g.scale);
-      const expected=[w/2+(mirror?.25:-.5)*rw,h/2-rh/4,rw/4,rh/4];
-      check(box.every((v,i)=>Math.abs(v-expected[i])<.001),'Проекция '+fit+' '+w+' '+mirror);
-    }
-  }
-  report.textContent=fixtures.length+' вопроса · '+(count-errors.length)+' из '+count+' проверок прошли.\n'+errors.join('\n');
+  check(PROMPT==='Распознай текст на фотографии. Выбери правильный ответ или несколько правильных ответов на тест. Пришли их.','Точный системный промпт');
+
+  const image='data:image/jpeg;base64,'+'A'.repeat(64);
+  const body=payload({model:'vision-model',prompt:PROMPT},image);
+  check(body.model==='vision-model','Модель из настроек');
+  check(body.stream===false,'Нестриминговый запрос');
+  check(body.messages.length===2,'Два сообщения');
+  check(body.messages[0].role==='system'&&body.messages[0].content===PROMPT,'Системная роль и промпт');
+  check(body.messages[1].role==='user'&&Array.isArray(body.messages[1].content),'Фото в пользовательском сообщении');
+  const picture=body.messages[1].content.find(part=>part.type==='image_url');
+  check(picture?.image_url?.url===image,'Фото передано как data URL');
+  check(picture?.image_url?.detail==='high','Полное разрешение фото');
+
+  check(replyText({choices:[{message:{content:'  Б. Москва\n'}}]})==='Б. Москва','Обычный текстовый ответ');
+  check(replyText({choices:[{message:{content:[{type:'text',text:'А, В'}]}}]})==='А, В','Ответ массивом частей');
+  check(replyText({choices:[{message:{content:'Несколько\nстрок'}}]})==='Несколько\nстрок','Переносы строк сохранены');
+  mustFail(()=>replyText({choices:[{message:{content:'   '}}]}),'Пустой ответ');
+  mustFail(()=>replyText({choices:[]}),'Нет ответа');
+
+  check(endpoint({base:'https://example.org/v1/'})==='https://example.org/v1/chat/completions','Путь Chat Completions');
+  check(endpoint({mode:'proxy',proxy:'https://worker.example/chat/completions'})==='https://worker.example/chat/completions','Путь прокси не меняется');
+  mustFail(()=>endpoint({base:'http://example.org/'}),'Только HTTPS');
+  mustFail(()=>endpoint({base:'https://example.org/?key=x'}),'URL без параметров');
+  mustFail(()=>endpoint({base:'https://user:pass@example.org/'}),'URL без логина');
+
+  const direct={provider:'DeepSeek',mode:'direct',base:'https://example.org',model:'m',secret:'key'};
+  check(configured(direct),'Прямое подключение настроено');
+  check(!configured({...direct,secret:''}),'Нужен ключ прямого подключения');
+  check(configured({...direct,provider:'Ollama',secret:''}),'Ollama может быть без ключа');
+  check(!configured({...direct,mode:'proxy',proxy:''}),'Прокси требует URL');
+  check(configured({...direct,mode:'proxy',proxy:'https://worker.example/chat/completions'}),'Прокси настроен');
+
+  const video={videoWidth:1920,videoHeight:1080,clientWidth:393,clientHeight:462};
+  const g=region(video,{roiW:85,roiH:65,width:1280});
+  check(g.cw===781&&g.ch===702,'Кадрирование рамки');
+  check(Math.abs(g.rx+g.rw/2-960)<.001&&Math.abs(g.ry+g.rh/2-540)<.001,'Рамка по центру видео');
+  check(Math.abs(g.cw/g.ch-g.rw/g.rh)<.002,'Пропорции снимка сохранены');
+  check(region(video,{roiW:85,roiH:65,width:640}).cw===640,'Ограничение ширины фото');
+  mustFail(()=>region({videoWidth:0,videoHeight:0,clientWidth:0,clientHeight:0},{roiW:85,roiH:65,width:1280}),'Нет видеосигнала');
+
+  const originalFetch=globalThis.fetch;
+  let captured;
+  globalThis.fetch=async (url,init)=>{
+    captured={url,init};
+    return new Response(JSON.stringify({choices:[{message:{content:'Правильный ответ: Б. Москва'}}]}),{status:200,headers:{'Content-Type':'application/json'}});
+  };
+  try{
+    const settings={...direct,timeout:15,prompt:PROMPT};
+    const result=await ask(settings,image,new AbortController().signal);
+    check(result==='Правильный ответ: Б. Москва','ask возвращает текст для экрана');
+    check(captured.url==='https://example.org/chat/completions','ask обращается к Chat Completions');
+    check(captured.init.method==='POST'&&captured.init.headers.Authorization==='Bearer key','Метод и авторизация');
+    const sent=JSON.parse(captured.init.body);
+    check(sent.model==='m'&&sent.messages[0].content===PROMPT,'ask отправляет модель и промпт');
+    check(sent.messages[1].content.some(part=>part.type==='image_url'&&part.image_url.url===image),'ask отправляет фотографию');
+  }finally{globalThis.fetch=originalFetch}
+  await mustFailAsync(ask(direct,'текст вместо фото',new AbortController().signal),'ask не отправляет текст вместо снимка');
+
+  report.textContent=(count-errors.length)+' из '+count+' проверок прошли.'+(errors.length?'\nОшибки:\n'+errors.join('\n'):'');
 }catch(e){report.textContent='Ошибка теста · '+e.message}
 report.className='done';
-
-function distance(a,b){
-  let row=Array.from({length:b.length+1},(_,i)=>i);
-  for(let i=1;i<=a.length;i++){
-    const next=[i];
-    for(let j=1;j<=b.length;j++) next.push(Math.min(row[j]+1,next[j-1]+1,row[j-1]+(a[i-1]!==b[j-1])));
-    row=next;
-  }
-  return row[b.length];
-}
-document.querySelector('#ocr').onclick=async e=>{
-  const out=document.querySelector('#ocrResults'),button=e.currentTarget;
-  button.disabled=true;out.textContent='Загрузка…';
-  try{
-    const worker=await prepare('rus+eng',p=>out.textContent='Загрузка OCR '+p+'%');
-    out.textContent='';
-    for(const lines of [['Столица России?','А. Казань','Б. Москва'],['Capital of Italy?','A. Rome','B. London']]){
-      const canvas=document.createElement('canvas');
-      canvas.width=760;canvas.height=310;
-      const ctx=canvas.getContext('2d');
-      ctx.fillStyle='white';ctx.fillRect(0,0,760,310);
-      ctx.fillStyle='black';ctx.font='44px Arial';
-      lines.forEach((s,i)=>ctx.fillText(s,42,70+i*90));
-      const data=await recognize(worker,canvas);
-      const text=data.lines.map(l=>l.text).join('\n'),ref=lines.join('\n');
-      out.textContent+=text+'\nCER '+(distance(ref,text)/ref.length*100).toFixed(1)+'% · рамок '+data.lines.filter(l=>l.bbox?.x1>l.bbox?.x0).length+'\n\n';
-    }
-  }catch{out.textContent='Не удалось запустить OCR.'}finally{stopOCR();button.disabled=false}
-};

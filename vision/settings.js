@@ -1,26 +1,40 @@
 import {PROMPT,ask,endpoint} from './llm.js';
 const KEY='ai-vision:settings:1:'+new URL('./',import.meta.url).pathname;
+const SCHEMA=2;
 const defaults={
   provider:'DeepSeek',mode:'direct',base:'https://api.deepseek.com',proxy:'',model:'deepseek-flash',
-  lang:'rus+eng',width:1280,roiW:85,roiH:65,opacity:35,
-  explain:false,reuseAnswers:false,timeout:30,prompt:PROMPT
+  width:1280,roiW:85,roiH:65,timeout:60,prompt:PROMPT
 };
 export function loadSettings(){
   const s={...defaults,secret:''};
   try{
     const raw=JSON.parse(localStorage.getItem(KEY));
     for(const k of Object.keys(defaults)) if(typeof raw?.[k]===typeof defaults[k]) s[k]=raw[k];
+    // Settings from 1.2.0 contain an OCR/JSON prompt. It is incompatible with
+    // a photo sent to a vision model, so it is replaced once by the new one.
+    if(raw && raw.schema!==SCHEMA) s.prompt=PROMPT;
   }catch{}
   return s;
 }
 
 export function persist(s){
-  const copy={};
+  const copy={schema:SCHEMA};
   for(const k of Object.keys(defaults)) copy[k]=s[k];
   try{localStorage.setItem(KEY,JSON.stringify(copy));return true}catch{return false}
 }
 
-export function settingsPanel({current,save,clear,toast}){
+function samplePhoto(){
+  const c=document.createElement('canvas');
+  c.width=520;c.height=160;
+  const x=c.getContext('2d');
+  x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);
+  x.fillStyle='#111';x.font='bold 34px Arial';
+  x.fillText('2 + 2 = ?',30,62);
+  x.font='30px Arial';x.fillText('A. 3     B. 4',30,122);
+  return c.toDataURL('image/jpeg',0.9);
+}
+
+export function settingsPanel({current,save,toast}){
   const form=document.querySelector('#form'), dialog=document.querySelector('#prefs');
   const f=form.elements;
   const notice=document.querySelector('#notice'),result=document.querySelector('#testResult');
@@ -37,9 +51,10 @@ export function settingsPanel({current,save,clear,toast}){
     notice.textContent=result.textContent='';
   }
   function fill(settings){
-    for(const [k,v] of Object.entries(settings)) {
-      if(typeof v==='boolean') f[k].checked=v;
-      else f[k].value=v;
+    for(const el of form.elements){
+      if(!el.name || !(el.name in settings)) continue;
+      if(el.type==='checkbox') el.checked=!!settings[el.name];
+      else el.value=settings[el.name];
     }
     refresh();
   }
@@ -49,6 +64,7 @@ export function settingsPanel({current,save,clear,toast}){
       s[k]=typeof v==='boolean'?f[k].checked:typeof v==='number'?Number(f[k].value):f[k].value.trim();
     }
     if(!s.prompt) throw new Error('Восстановите системный промпт.');
+    if(!Number.isFinite(s.timeout) || s.timeout<5 || s.timeout>120) throw new Error('Таймаут должен быть от 5 до 120 секунд.');
     if(s.base) endpoint({...s,mode:'direct'});
     if(s.proxy) endpoint({...s,mode:'proxy'});
     return s;
@@ -73,23 +89,21 @@ export function settingsPanel({current,save,clear,toast}){
   document.addEventListener('visibilitychange',()=>{if(document.hidden && check){abort();result.textContent='Проверка остановлена.'}});
   document.querySelector('#restore').onclick=()=>{abort();f.prompt.value=PROMPT;refresh()};
   document.querySelector('#reset').onclick=()=>{
-    if(!confirm('Сбросить настройки, удалить ключ из памяти и очистить кеш ответов?')) return;
-    abort();clear();
+    if(!confirm('Сбросить настройки и удалить ключ из памяти?')) return;
+    abort();
     const s={...defaults,secret:''};
     fill(s);save(s);dialog.close();toast('Настройки сброшены');
   };
-  document.querySelector('#clearCache').onclick=e=>{
-    clear();e.target.textContent='Кеш очищен';
-    setTimeout(()=>e.target.textContent='Очистить кеш ответов',1800);
-  };
   test.onclick=async()=>{
     if(!form.reportValidity()) return;
+    let s;
+    try{s=read()}catch(e){result.className='error';result.textContent=e.message;return}
     const run=check=new AbortController();
     test.disabled=true;
     result.textContent='Проверяем…';result.className='';
     try{
-      const data=await ask(read(),[{id:'L1',text:'Сколько будет два плюс два?'}],run.signal);
-      if(!run.signal.aborted) result.textContent='Связь установлена. '+data.answer;
+      const data=await ask(s,samplePhoto(),run.signal);
+      if(!run.signal.aborted) result.textContent='Связь установлена. '+(data.length>180?data.slice(0,180)+'…':data);
     }catch(e){if(!run.signal.aborted){result.className='error';result.textContent=e.message}}
     finally{if(check===run) abort()}
   };
@@ -97,10 +111,9 @@ export function settingsPanel({current,save,clear,toast}){
     e.preventDefault();
     try{const s=read();abort();save(s);dialog.close()}catch(err){notice.textContent=err.message}
   };
-  return focusLang=>{
+  return ()=>{
     fill(current());
     dialog.showModal();
     dialog.scrollTop=0;
-    if(focusLang){f.lang.scrollIntoView({block:'center'});f.lang.focus({preventScroll:true})}
   };
 }

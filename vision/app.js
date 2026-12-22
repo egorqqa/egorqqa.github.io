@@ -1,15 +1,14 @@
-import {acquire,attach,release,region,snapshot,cameraError} from './camera.js';
-import {prepare,recognize,stopOCR} from './ocr.js';
-import {geometry,draw} from './overlay.js';
-import {readable,cacheKey,AnswerCache} from './question.js';
+import {acquire,attach,release,snapshot,cameraError} from './camera.js';
 import {ask,configured} from './llm.js';
 import {loadSettings,persist,settingsPanel} from './settings.js';
 import {registerPWA} from './pwa.js';
 
 const $=selector=>document.querySelector(selector);
-const video=$('video'),photo=$('#photo'),marks=$('#marks'),cache=new AnswerCache();
-const state={s:loadSettings(),session:null,track:null,live:false,shot:null};
+const video=$('video'),photo=$('#photo');
+const state={s:loadSettings(),session:null,track:null,live:false,shot:null,showStill:false};
+const IDLE='Наведите камеру на тест и нажмите «Снять»';
 let toastTimer;
+
 function toast(message){
   clearTimeout(toastTimer);
   $('#toast').textContent=message;
@@ -20,27 +19,30 @@ function status(message,icon='scan'){
   $('#status span').textContent=message;
   $('#status use').setAttribute('href','#'+icon);
 }
-function answer(text='Сделайте снимок, чтобы получить ответ',style='',note=''){
+function answer(text=IDLE,style=''){
   $('#answer').className=style;
   $('#answer').textContent=text;
-  $('#explain').textContent=note;
-  $('#explain').hidden=!note;
   $('#connect').hidden=true;
   $('#retry').hidden=true;
 }
 function controls(){
   const {live,session,shot,s}=state;
-  $('#view').classList.toggle('live',live || !!shot);
-  $('#view').classList.toggle('frozen',!!shot);
-  photo.hidden=!shot;
+  const busy=!!shot?.request;
+  const frozen=!!shot && state.showStill;
+  $('#view').classList.toggle('live',live);
+  $('#view').classList.toggle('frozen',frozen);
+  photo.hidden=!frozen;
   $('#start').hidden=live;
-  $('#start span').textContent=shot?'Новый снимок':session?'Отменить':'Включить камеру';
-  $('#start use').setAttribute('href',session?'#pause':'#camera');
-  $('#capture').hidden=$('#flash').hidden=$('#stop').hidden=!live;
-  $('#capture').disabled=!live || !!state.track?.muted;
+  $('#start span').textContent=session&&!live?'Отменить':'Включить камеру';
+  $('#start use').setAttribute('href',session&&!live?'#pause':'#camera');
+  $('#capture').hidden=$('#stop').hidden=!live;
+  $('#flash').hidden=!live || frozen;
+  // The stream stays live under the still. After the answer arrives the same
+  // camera button takes the next photo immediately.
+  $('#capture').disabled=busy || !live || !!state.track?.muted || video.readyState<2;
+  $('#capture span').textContent=shot?'Снять ещё':'Снять';
   $('#frame').style.width=s.roiW+'%';
   $('#frame').style.height=s.roiH+'%';
-  $('#language span').textContent=({'rus+eng':'RU + EN',rus:'RU',eng:'EN'})[s.lang];
 }
 function network(){
   $('#network').classList.toggle('off',!navigator.onLine);
@@ -57,19 +59,17 @@ function releaseCamera(){
   $('#zoom').hidden=true;
 }
 function stop(message='Камера выключена'){
-  releaseCamera();
   const shot=state.shot;
-  state.shot=null;
   shot?.request?.abort();
-  if(shot?.reading) stopOCR();
+  state.shot=null;
+  state.showStill=false;
+  releaseCamera();
   photo.width=photo.height=0;
-  draw(marks);
-  $('#recognized').open=false;
-  $('#recognized').hidden=true;
-  $('pre').textContent=$('#metrics').textContent='';
   $('.panel').scrollTop=0;
-  $('#hint').textContent='Наведите камеру на вопрос';
-  answer();status(message,'camoff');controls();
+  $('#hint').textContent='Наведите камеру на тест и нажмите «Снять»';
+  answer();
+  status(message,'camoff');
+  controls();
 }
 async function start(){
   stop();
@@ -95,7 +95,7 @@ async function start(){
     $('#zoom').disabled=false;
     $('#zoom').hidden=!(caps.zoom && caps.zoom.max>caps.zoom.min);
     $('#zoom').textContent=(track.getSettings().zoom||1)+'×';
-    $('#hint').textContent='Поместите весь вопрос в рамку';
+    $('#hint').textContent='Поместите тест в рамку и нажмите «Снять»';
     status('Камера включена','camera');
     controls();
   }catch(e){
@@ -127,148 +127,106 @@ $('#zoom').onclick=e=>{
   adjust('zoom',next,e.currentTarget);
 };
 
-function paint(){
-  const shot=state.shot;
-  if(!shot?.result?.ids.length || !photo.clientWidth || !photo.clientHeight){draw(marks);return}
-  const g=geometry(photo.width,photo.height,photo.clientWidth,photo.clientHeight,
-    {roiW:100,roiH:100,width:shot.width},'contain');
-  draw(marks,shot.lines.filter(l=>shot.result.ids.includes(l.id)),g,state.s.opacity);
+function display(shot,text){
+  if(shot!==state.shot) return;
+  // The answer stays on screen, while the preview returns to the live camera
+  // so the next question can be framed straight away.
+  state.showStill=false;
+  controls();
+  $('#hint').textContent='Наведите следующий тест и нажмите «Снять ещё»';
+  answer(text,'ready');
+  status('Ответ получен','stars');
 }
-function display(shot,result){
-  shot.result=result;
-  const ok=result.status==='answered';
-  const note=[result.warning,state.s.explain&&ok&&result.explanation,
-    ok&&('Уверенность ИИ — '+({high:'высокая',medium:'средняя',low:'низкая'})[result.certainty]+'. Возможна ошибка.')].filter(Boolean).join(' ');
-  answer(result.answer,ok?'ready':'',note);
-  if(ok && result.options.length){
-    $('#answer').replaceChildren(...result.options.map(text=>{
-      const row=document.createElement('p');
-      row.className='choice';
-      row.textContent=text;
-      return row;
-    }));
-  }
-  status(ok?'Ответ получен':'Недостаточно данных','stars');
-  paint();
-}
-async function query(shot){
-  if(!shot?.readable || shot.request || state.shot!==shot) return;
-  const key=cacheKey(state.s,shot.lines);
-  const cached=state.s.reuseAnswers && cache.get(key);
-  if(cached){display(shot,cached);$('#metrics').textContent=shot.metrics+' · из кеша';return}
+async function send(shot){
+  if(!shot || shot!==state.shot || shot.request) return;
   if(!configured(state.s)){
-    status('Текст распознан');
-    answer('Подключите модель в настройках для получения ответа.');
+    status('Нужна настройка ИИ');
+    answer('Подключите модель в настройках, чтобы отправить снимок в ИИ. Затем нажмите «Повторить запрос» или снимите заново.');
     $('#connect').hidden=false;
-    $('#recognized').open=true;
-    return;
-  }
-  if(document.hidden){
-    status('Снимок готов');
-    answer('Текст распознан. Нажмите «Отправить вопрос», чтобы получить ответ.');
-    $('#retry').textContent='Отправить вопрос';
-    $('#retry').hidden=false;
+    state.showStill=false;
+    controls();
+    $('#hint').textContent='Наведите следующий тест и нажмите «Снять ещё»';
     return;
   }
   $('#retry').textContent='Повторить запрос';
   if(!navigator.onLine){
     status('Нет сети');
-    answer('Текст распознан. Когда появится интернет, повторите запрос.');
+    answer('Снимок готов, но нет сети. Когда появится интернет, нажмите «Повторить запрос».','error');
     $('#retry').hidden=false;
+    state.showStill=false;
+    controls();
+    $('#hint').textContent='Наведите следующий тест и нажмите «Снять ещё»';
     return;
   }
   const request=shot.request=new AbortController();
+  state.showStill=true;
+  controls();
+  status('Запрос к ИИ','stars');
+  answer('Отправляем фотографию и ждём ответ ИИ…');
   const started=performance.now();
-  status('Запрос к ИИ','stars');answer('ИИ обрабатывает вопрос…');
   try{
-    const result=await ask(state.s,shot.lines,request.signal);
+    const text=await ask(state.s,shot.image,request.signal);
     if(shot!==state.shot || request.signal.aborted) return;
-    if(state.s.reuseAnswers && result.status==='answered') cache.set(key,result);
-    display(shot,result);
-    $('#metrics').textContent=shot.metrics+' · API '+Math.round(performance.now()-started)+' мс · всего '+Math.round(performance.now()-shot.started)+' мс';
+    display(shot,text);
+    shot.elapsed=Math.round(performance.now()-started);
   }catch(e){
     if(shot!==state.shot || request.signal.aborted) return;
-    status('Ошибка API');answer(e.message,'error');
+    status('Ошибка API','stars');
+    state.showStill=false;
+    controls();
+    $('#hint').textContent='Проверьте ошибку или наведите следующий тест и нажмите «Снять ещё»';
+    answer(e.message,'error');
     $('#retry').hidden=$('#connect').hidden=false;
-  }finally{shot.request=null}
+  }finally{
+    if(shot.request===request){
+      shot.request=null;
+      if(shot===state.shot) controls();
+    }
+  }
 }
-async function capture(){
-  if(!state.live || state.shot || state.track.muted || video.readyState<2) return;
-  const started=performance.now();
-  let canvas;
+function capture(){
+  if(!state.live || state.shot?.request || state.track?.muted || video.readyState<2) return;
+  // The preview is live again after each answer. Drop the previous result now
+  // so the crop geometry matches the visible frame, then take the next photo.
+  state.shot=null;
+  state.showStill=false;
+  controls();
+  let image;
   try{
-    canvas=snapshot(video,region(video,state.s),photo);
+    image=snapshot(video,state.s,photo);
   }catch{
+    answer('Не удалось сделать снимок. Нажмите «Снять» ещё раз.','error');
     toast('Не удалось сделать снимок. Повторите попытку.');
     return;
   }
-  // The still is complete. Further movement, focus changes and rotation cannot change the input.
-  const shot=state.shot={started,width:canvas.width,reading:true};
-  releaseCamera();
+  // A new still replaces the previous one. The camera stream is not released,
+  // so another tap on the same button captures and sends the next photo.
+  const shot=state.shot={started:performance.now(),width:image.width,height:image.height,image:image.url,request:null};
+  state.showStill=true;
+  answer('Отправляем фотографию в ИИ…');
+  status('Снимок сделан','scan');
   controls();
-  status('Снимок сделан');
-  answer('Распознаю текст на снимке…');
-  try{
-    const instance=await prepare(state.s.lang,p=>{
-      if(shot===state.shot) status('Загрузка OCR '+p+'%');
-    });
-    if(shot!==state.shot) return;
-    status('Распознавание');
-    const data=await recognize(instance,canvas);
-    if(shot!==state.shot) return;
-    shot.lines=data.lines;
-    shot.metrics='OCR '+Math.round(performance.now()-started)+' мс';
-    $('#metrics').textContent=shot.metrics;
-    $('pre').textContent=shot.lines.map(l=>l.text).join('\n');
-    $('#recognized').hidden=!shot.lines.length;
-    shot.readable=readable(data);
-    if(!shot.readable){
-      status('Мало данных');
-      answer('Сделайте новый снимок. Убедитесь, что вопрос и все варианты видны чётко.');
-      $('#recognized').open=!!shot.lines.length;
-      return;
-    }
-  }catch{
-    if(shot===state.shot){
-      stopOCR();status('Ошибка OCR');
-      answer('Не удалось распознать снимок. Проверьте загрузку ресурсов OCR в настройках.','error');
-    }
-    return;
-  }finally{
-    canvas.width=0;
-    shot.reading=false;
-  }
-  await query(shot);
+  send(shot);
 }
 
 const open=settingsPanel({
-  current:()=>state.s,clear:()=>cache.clear(),toast,
+  current:()=>state.s,toast,
   save:s=>{
-    if(s.lang!==state.s.lang) stopOCR();
-    cache.clear();state.s=s;
+    state.s=s;
     if(!persist(s)) toast('Изменения действуют только до закрытия страницы');
     controls();
   }
 });
-function preferences(lang=false){stop();open(lang)}
-$('#settings').onclick=$('#connect').onclick=()=>preferences();
-$('#language').onclick=()=>preferences(true);
+function preferences(){stop();open()}
+$('#settings').onclick=$('#connect').onclick=preferences;
 $('#start').onclick=()=>state.session?stop():start();
 $('#stop').onclick=()=>stop();
 $('#capture').onclick=capture;
-$('#retry').onclick=()=>query(state.shot);
+$('#retry').onclick=()=>send(state.shot);
 window.addEventListener('online',network);
 window.addEventListener('offline',network);
-new ResizeObserver(paint).observe(photo);
 document.addEventListener('visibilitychange',()=>{
-  if(!document.hidden) return;
-  if(state.session) stop();
-  const shot=state.shot;
-  if(shot?.request){
-    shot.request.abort();
-    status('Запрос остановлен');answer('Повторите запрос для этого снимка.');
-    $('#retry').hidden=false;
-  }
+  if(document.hidden && state.session) stop();
 });
-window.addEventListener('pagehide',()=>{stop();stopOCR();state.s.secret='';$('#form').elements.secret.value='';cache.clear()});
+window.addEventListener('pagehide',()=>{stop();state.s.secret='';$('#form').elements.secret.value=''});
 controls();network();registerPWA();

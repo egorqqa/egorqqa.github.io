@@ -1,17 +1,16 @@
 <!doctype html>
-<html lang="ru" data-release="1.2.0">
+<html lang="ru" data-release="1.3.0">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; worker-src 'self'; img-src 'self' data:; connect-src 'self' https:; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; worker-src 'self'; img-src 'self' data:; connect-src 'self' https:; object-src 'none'; base-uri 'none'; form-action 'none'">
   <meta name="theme-color" content="#0b0b11">
-  <meta name="description" content="Сканируйте учебные вопросы камерой и проверяйте свои ответы. Распознавание текста на устройстве.">
-  <title>AI Vision — сканер вопросов</title>
+  <meta name="description" content="Сфотографируйте тест и получите ответ ИИ по снимку.">
+  <title>AI Vision — ответы по фото теста</title>
   <link rel="icon" href="./icons/icon-192.png">
   <link rel="apple-touch-icon" href="./icons/icon-192.png">
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="stylesheet" href="./styles.css">
-  <script defer src="./vendor/tesseract.min.js"></script>
   <script type="module" src="./app.js"></script>
 </head>
 <body>
@@ -24,7 +23,6 @@
     <symbol id="pause" viewBox="0 0 24 24"><path d="M8 5v14m8-14v14" stroke-width="4"/></symbol>
     <symbol id="stars" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M10 3C8.7 10.7 8 11.6 1 13.2q-1 .4 0 .9C8 15.6 8.7 16 10 23q.45 1 1 0c1.4-7 2-7.4 9-8.9q1-.5 0-.9C13 11.6 12.4 10.7 11 3q-.5-1-1 0ZM19 0q-.8 4.7-5 5 4.3.8 5 5 .6-4.2 5-5-4.4-.5-5-5"/></symbol>
     <symbol id="shield" viewBox="0 0 24 24"><path d="M12 2 3.7 5.5V12q0 6 8.3 10 8.3-4 8.3-10V5.5zM8.8 12l2.2 2.2 4.3-4.4"/></symbol>
-    <symbol id="lang" viewBox="0 0 24 24"><path d="M2 5h12M8 2v3m4 0Q10 14 3 17m1.5-9Q6 12 11 15m1 6 5-12 5 12m-8-4h6"/></symbol>
     <symbol id="back" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></symbol>
   </svg>
   <main>
@@ -40,31 +38,27 @@
         <video playsinline muted autoplay></video>
         <div id="frame" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
         <img id="art" src="./scan.svg" alt="">
-        <canvas id="photo" aria-label="Снимок вопроса" hidden></canvas>
-        <canvas id="marks" aria-hidden="true"></canvas>
+        <canvas id="photo" aria-label="Снимок теста" hidden></canvas>
         <div class="hud">
           <span id="status" role="status"><svg><use href="#camoff"/></svg><span>Камера выключена</span></span>
-          <button id="language" title="Язык распознавания"><svg><use href="#lang"/></svg><span>RU + EN</span></button>
         </div>
-        <div class="hint"><span id="hint">Наведите камеру на вопрос</span><button id="zoom" hidden>1×</button></div>
+        <div class="hint"><span id="hint">Наведите камеру на тест и нажмите «Снять»</span><button id="zoom" hidden>1×</button></div>
       </section>
       <div class="results">
         <section class="panel">
           <div class="row"><svg class="spark"><use href="#stars"/></svg><h2>Ответ ИИ</h2>
           </div>
-          <div id="answer" aria-live="polite">Сделайте снимок, чтобы получить ответ</div>
-          <div id="explain" hidden></div>
+          <div id="answer" aria-live="polite">Наведите камеру на тест и нажмите «Снять»</div>
           <button id="retry" hidden>Повторить запрос</button>
           <button id="connect" hidden>Настроить подключение</button>
-          <details id="recognized" hidden><summary>Распознанный текст</summary><pre></pre><small id="metrics"></small></details>
         </section>
         <div class="controls">
           <button class="square" id="flash" title="Фонарик" aria-label="Фонарик" aria-pressed="false" disabled hidden><svg><use href="#bolt"/></svg></button>
           <button class="primary" id="start"><svg><use href="#camera"/></svg><span>Включить камеру</span></button>
-          <button class="primary" id="capture" hidden><svg><use href="#camera"/></svg>Сделать снимок</button>
+          <button class="primary" id="capture" hidden><svg><use href="#camera"/></svg><span>Снять</span></button>
           <button class="square" id="stop" title="Выключить камеру" aria-label="Выключить камеру" hidden><svg><use href="#pause"/></svg></button>
         </div>
-        <p class="privacy"><svg><use href="#shield"/></svg>ИИ получает только текст, без фото и видео.</p>
+        <p class="privacy"><svg><use href="#shield"/></svg>В ИИ отправляется только сделанный снимок. Видео не записывается.</p>
       </div>
     </div>
   </main>
@@ -78,24 +72,19 @@
         <label>URL прокси с путём запроса<input name="proxy" type="url" placeholder="https://example.workers.dev/chat/completions"></label>
         <label>Model ID<input name="model" spellcheck="false" placeholder="Укажите модель" maxlength="128"></label>
         <label><span id="keyLabel">API-ключ</span><input name="secret" type="password" placeholder="Только для этой вкладки" autocomplete="new-password"></label>
-        <small>Без подключения доступно локальное распознавание. При подключении выбранный сервис получает текст вопроса. Проверка отправит тестовый запрос и может стоить денег.</small>
+        <small>Нужна модель с поддержкой изображений: фото уходит в выбранный сервис целиком, а не как распознанный текст. Проверка отправит тестовый снимок и может стоить денег.</small>
         <button type="button" id="test">Проверить подключение</button>
         <output id="testResult"></output>
       </fieldset>
-      <fieldset><legend>Камера и распознавание</legend>
-        <label>Язык текста<select name="lang"><option value="rus+eng">Русский и английский</option><option value="rus">Русский</option><option value="eng">English</option></select></label>
-        <label>Ширина OCR<select name="width"><option value="640">640 px</option><option value="1280">1280 px</option><option value="1920">1920 px</option></select></label>
+      <fieldset><legend>Камера и снимок</legend>
+        <label>Ширина фото<select name="width"><option value="640">640 px</option><option value="1280">1280 px</option><option value="1920">1920 px</option></select></label>
         <label>Ширина рамки <output></output><input name="roiW" type="range" min="55" max="95" step="5"></label>
         <label>Высота рамки <output></output><input name="roiH" type="range" min="35" max="80" step="5"></label>
-        <label>Прозрачность подсветки <output></output><input name="opacity" type="range" min="5" max="80" step="5"></label>
-        <small id="offlineInfo">Проверка ресурсов OCR…</small><button type="button" id="retryCache" hidden>Загрузить ещё раз</button>
+        <small id="offlineInfo">Сохранение приложения…</small><button type="button" id="retryCache" hidden>Загрузить ещё раз</button>
       </fieldset>
-      <fieldset><legend>Ответы</legend>
-        <label class="toggle">Краткое объяснение<input type="checkbox" name="explain"></label>
-        <label class="toggle">Кеш ответов в памяти<input type="checkbox" name="reuseAnswers"></label>
-        <button type="button" id="clearCache">Очистить кеш ответов</button>
+      <fieldset><legend>Ответ ИИ</legend>
         <label>Таймаут API, с<input type="number" name="timeout" min="5" max="120" required></label>
-        <details><summary>Системный промпт</summary><textarea name="prompt" aria-label="Системный промпт" rows="9" maxlength="5000" required></textarea>
+        <details><summary>Системный промпт</summary><textarea name="prompt" aria-label="Системный промпт" rows="6" maxlength="5000" required></textarea>
           <button type="button" id="restore">Восстановить стандартный</button>
         </details>
       </fieldset>
@@ -105,4 +94,3 @@
   </dialog>
   <div id="toast" role="status" hidden></div>
 </body></html>
-

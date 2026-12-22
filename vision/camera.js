@@ -1,5 +1,3 @@
-import {geometry} from './overlay.js';
-
 export function release(stream) {stream?.getTracks().forEach(track=>track.stop())}
 
 export async function acquire() {
@@ -40,19 +38,27 @@ export async function attach(video,stream,signal) {
   });
 }
 
+// The crop follows the visible frame overlay. The photo is captured in colour
+// because the vision model reads the image itself, not OCR text.
 export function region(video,s) {
-  return geometry(video.videoWidth,video.videoHeight,video.clientWidth,video.clientHeight,s);
+  const vw=video.videoWidth,vh=video.videoHeight,w=video.clientWidth,h=video.clientHeight;
+  if(!vw || !vh || !w || !h) throw new Error('Нет видеосигнала');
+  const scale=Math.max(w/vw,h/vh);
+  const rw=Math.min(vw,w*s.roiW/100/scale);
+  const rh=Math.min(vh,h*s.roiH/100/scale);
+  const cw=Math.max(1,Math.min(Math.round(rw),Math.round(s.width)));
+  const ch=Math.max(1,Math.round(cw*rh/rw));
+  return {rx:(vw-rw)/2,ry:(vh-rh)/2,rw,rh,cw,ch};
 }
 
-// Freeze the visible question synchronously, before any asynchronous OCR work.
-export function snapshot(video,g,photo) {
-  photo.width=Math.round(g.rw);
-  photo.height=Math.round(g.rh);
-  photo.getContext('2d').drawImage(video,g.rx,g.ry,g.rw,g.rh,0,0,photo.width,photo.height);
-  const c=document.createElement('canvas');
-  c.width=g.cw; c.height=g.ch;
-  const ctx=c.getContext('2d');
-  ctx.filter='grayscale(100%) contrast(115%)';
-  ctx.drawImage(photo,0,0,g.cw,g.ch);
-  return c;
+export function snapshot(video,s,photo) {
+  const g=region(video,s);
+  photo.width=g.cw;
+  photo.height=g.ch;
+  const ctx=photo.getContext('2d');
+  if(!ctx) throw new Error('Canvas недоступен');
+  ctx.drawImage(video,g.rx,g.ry,g.rw,g.rh,0,0,g.cw,g.ch);
+  const url=photo.toDataURL('image/jpeg',0.9);
+  if(!url.startsWith('data:image/jpeg;base64,')) throw new Error('Не удалось закодировать снимок');
+  return {url,width:g.cw,height:g.ch};
 }

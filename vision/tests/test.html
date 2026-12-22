@@ -1,12 +1,24 @@
 <!doctype html>
-<html lang="ru"><head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>AI Vision · тесты с mock API</title><link rel="stylesheet" href="../styles.css">
-<script defer src="../vendor/tesseract.min.js"></script><script type="module" src="./test.js"></script>
-</head><body><main>
-<h1>AI Vision · тестовый режим</h1>
-<p>Mock API возвращает эталонные ответы. Эти проверки оценивают обработку ответа и геометрию. Точность ИИ здесь не измеряется.</p>
-<pre id="report">Тесты выполняются…</pre>
-<button id="ocr">Проверить реальный OCR двух образцов</button><pre id="ocrResults"></pre>
-<p><a href="./fixtures.json">Открыть набор заданий</a> · <a href="../">К сканеру</a></p>
-</main></body></html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AI Vision · проверки обработки фото и ответа</title>
+  <style>
+    :root{color-scheme:dark;font:16px/1.5 system-ui,sans-serif;background:#0b0b11;color:#f7f6fc}
+    body{margin:0;padding:24px}
+    main{max-width:820px;margin:auto}
+    h1{font-size:1.5rem}
+    p{color:#bbb9cb}
+    pre{padding:16px;border:1px solid #2b2a38;border-radius:14px;background:#171720;white-space:pre-wrap;overflow-wrap:anywhere}
+    a{color:#bfa6ff}
+  </style>
+  <script type="module" src="./test.js"></script>
+</head>
+<body><main>
+  <h1>AI Vision · проверки обработки фото и ответа</h1>
+  <p>Локальные проверки без обращения к настоящему API. Они проверяют формат запроса с фотографией, системный промпт, разбор текстового ответа, адреса API и геометрию снимка. Точность выбранной модели здесь не измеряется.</p>
+  <pre id="report">Тесты выполняются…</pre>
+  <p><a href="../">К сканеру</a></p>
+</main></body>
+</html>
