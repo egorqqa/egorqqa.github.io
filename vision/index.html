@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="ru" data-release="1.0.0">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; worker-src 'self'; img-src 'self' data:; connect-src 'self' https:; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="theme-color" content="#0b0b11">
+  <meta name="description" content="Сканируйте учебные вопросы камерой и проверяйте свои ответы. Распознавание текста на устройстве.">
+  <title>AI Vision — сканер вопросов</title>
+  <link rel="icon" href="./icons/icon-192.png">
+  <link rel="apple-touch-icon" href="./icons/icon-192.png">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="stylesheet" href="./styles.css">
+  <script defer src="./vendor/tesseract.min.js"></script>
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <svg class="defs" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="camera" viewBox="0 0 24 24"><path d="M3.8 6.5H7l1.5-2.6h7L17 6.5h3.2a2 2 0 0 1 2 2V19a2 2 0 0 1-2 2H3.8a2 2 0 0 1-2-2V8.5a2 2 0 0 1 2-2Z"/><circle cx="12" cy="13" r="4"/></symbol>
+    <symbol id="camoff" viewBox="0 0 24 24"><path d="m2 2 20 20M9 4h6l2 3h3a2 2 0 0 1 2 2v8M6 7H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h15M9 10a4 4 0 0 0 5 6"/></symbol>
+    <symbol id="gear" viewBox="0 0 24 24"><path d="M10 2h4l.65 2.45 2.65 1.53 2.45-.67 2 3.46L20 10.55v2.9l1.75 1.78-2 3.46-2.45-.67-2.65 1.53L14 22h-4l-.65-2.45-2.65-1.53-2.45.67-2-3.46L4 13.45v-2.9L2.25 8.77l2-3.46 2.45.67 2.65-1.53Z"/><circle cx="12" cy="12" r="3.6"/></symbol>
+    <symbol id="scan" viewBox="0 0 24 24"><path d="M3 8V5a2 2 0 0 1 2-2h3m8 0h3a2 2 0 0 1 2 2v3m0 8v3a2 2 0 0 1-2 2h-3M8 21H5a2 2 0 0 1-2-2v-3M3 12h18"/></symbol>
+    <symbol id="bolt" viewBox="0 0 24 24"><path d="M14 2 4 14h7l-1 8 10-12h-7z"/></symbol>
+    <symbol id="pause" viewBox="0 0 24 24"><path d="M8 5v14m8-14v14" stroke-width="4"/></symbol>
+    <symbol id="stars" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M10 3C8.7 10.7 8 11.6 1 13.2q-1 .4 0 .9C8 15.6 8.7 16 10 23q.45 1 1 0c1.4-7 2-7.4 9-8.9q1-.5 0-.9C13 11.6 12.4 10.7 11 3q-.5-1-1 0ZM19 0q-.8 4.7-5 5 4.3.8 5 5 .6-4.2 5-5-4.4-.5-5-5"/></symbol>
+    <symbol id="shield" viewBox="0 0 24 24"><path d="M12 2 3.7 5.5V12q0 6 8.3 10 8.3-4 8.3-10V5.5zM8.8 12l2.2 2.2 4.3-4.4"/></symbol>
+    <symbol id="lang" viewBox="0 0 24 24"><path d="M2 5h12M8 2v3m4 0Q10 14 3 17m1.5-9Q6 12 11 15m1 6 5-12 5 12m-8-4h6"/></symbol>
+    <symbol id="back" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></symbol>
+  </svg>
+  <main>
+    <header>
+      <img src="./logo.svg" width="38" height="38" alt="">
+      <h1>AI Vision</h1>
+      <span id="network" role="status">Онлайн</span>
+      <button class="square" id="settings" title="Настройки" aria-label="Настройки"><svg><use href="#gear"/></svg></button>
+    </header>
+    <div id="update" hidden>Доступна новая версия. <button id="restart">Перезапустить</button></div>
+    <div class="workspace">
+      <section id="view" aria-label="Область камеры">
+        <video playsinline muted autoplay></video>
+        <div id="frame" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+        <img id="art" src="./scan.svg" alt="">
+        <canvas id="marks" aria-hidden="true"></canvas>
+        <div class="hud">
+          <span id="status" role="status"><svg><use href="#camoff"/></svg><span>Камера выключена</span></span>
+          <button id="language" title="Язык распознавания"><svg><use href="#lang"/></svg><span>RU + EN</span></button>
+        </div>
+        <div class="hint"><span id="hint">Наведите камеру на вопрос</span><button id="zoom" hidden>1×</button></div>
+      </section>
+      <div class="results">
+        <section class="panel">
+          <div class="row"><svg class="spark"><use href="#stars"/></svg><h2>Ответ ИИ</h2>
+            <label class="toggle">Автоанализ<input type="checkbox" id="auto" checked></label>
+          </div>
+          <div id="answer" aria-live="polite">Здесь появится ответ после анализа</div>
+          <div id="explain" hidden></div>
+          <button id="connect" hidden>Настроить подключение</button>
+          <details id="recognized" hidden><summary>Распознанный текст</summary><pre></pre><small id="metrics"></small></details>
+        </section>
+        <div class="controls">
+          <button class="square" id="flash" title="Фонарик" aria-label="Фонарик" aria-pressed="false" disabled><svg><use href="#bolt"/></svg></button>
+          <button class="primary" id="start"><svg><use href="#camera"/></svg><span>Включить камеру</span></button>
+          <button class="square" id="capture" title="Анализировать сейчас" aria-label="Анализировать сейчас" disabled><svg><use href="#scan"/></svg></button>
+        </div>
+        <p class="privacy"><svg><use href="#shield"/></svg>ИИ получает только текст, без фото и видео.</p>
+      </div>
+    </div>
+  </main>
+  <dialog id="prefs" aria-labelledby="prefs-title">
+    <form id="form" autocomplete="off">
+      <header><button type="button" class="square" id="close" aria-label="Закрыть без сохранения"><svg><use href="#back"/></svg></button><h1 id="prefs-title">Настройки</h1></header>
+      <fieldset><legend>Подключение к ИИ</legend>
+        <label>Провайдер<select name="provider"><option>DeepSeek</option><option>OpenAI-compatible</option><option>Ollama</option></select></label>
+        <label>Способ подключения<select name="mode"><option value="direct">Напрямую</option><option value="proxy">Через защищённый прокси</option></select></label>
+        <label>Базовый URL API<input name="base" type="url" placeholder="https://example.com/v1"></label>
+        <label>URL прокси с путём запроса<input name="proxy" type="url" placeholder="https://example.workers.dev/chat/completions"></label>
+        <label>Model ID<input name="model" spellcheck="false" placeholder="Укажите модель" maxlength="128"></label>
+        <label><span id="keyLabel">API-ключ</span><input name="secret" type="password" placeholder="Только для этой вкладки" autocomplete="new-password"></label>
+        <small>Без подключения доступно локальное распознавание. При подключении выбранный сервис получает текст вопроса. Проверка отправит тестовый запрос и может стоить денег.</small>
+        <button type="button" id="test">Проверить подключение</button>
+        <output id="testResult"></output>
+      </fieldset>
+      <fieldset><legend>Камера и распознавание</legend>
+        <label>Язык текста<select name="lang"><option value="rus+eng">Русский и английский</option><option value="rus">Русский</option><option value="eng">English</option></select></label>
+        <label class="toggle">Автоанализ<input type="checkbox" name="auto"></label>
+        <div class="pair"><label>Интервал<select name="interval"><option value="1">1 с</option><option value="2">2 с</option><option value="3">3 с</option><option value="4">4 с</option><option value="5">5 с</option></select></label>
+        <label>Ширина OCR<select name="width"><option value="640">640 px</option><option value="1280">1280 px</option><option value="1920">1920 px</option></select></label></div>
+        <label>Стабилизация<select name="stable"><option value="2">Два совпадения</option><option value="3">Три совпадения</option><option value="1">Один кадр</option></select></label>
+        <label>Ширина рамки <output></output><input name="roiW" type="range" min="55" max="95" step="5"></label>
+        <label>Высота рамки <output></output><input name="roiH" type="range" min="35" max="80" step="5"></label>
+        <label>Прозрачность подсветки <output></output><input name="opacity" type="range" min="5" max="80" step="5"></label>
+        <small id="offlineInfo">Проверка ресурсов OCR…</small><button type="button" id="retryCache" hidden>Загрузить ещё раз</button>
+      </fieldset>
+      <fieldset><legend>Ответы</legend>
+        <label class="toggle">Краткое объяснение<input type="checkbox" name="explain"></label>
+        <label class="toggle">Кеш ответов в памяти<input type="checkbox" name="cache"></label>
+        <button type="button" id="clearCache">Очистить кеш ответов</button>
+        <label>Таймаут API, с<input type="number" name="timeout" min="5" max="120" required></label>
+        <details><summary>Системный промпт</summary><textarea name="prompt" aria-label="Системный промпт" rows="9" maxlength="5000" required></textarea>
+          <button type="button" id="restore">Восстановить стандартный</button>
+        </details>
+      </fieldset>
+      <button type="button" id="reset">Сбросить настройки</button>
+      <footer><output id="notice"></output><button class="primary" type="submit">Сохранить</button></footer>
+    </form>
+  </dialog>
+  <div id="toast" role="status" hidden></div>
+</body></html>
+

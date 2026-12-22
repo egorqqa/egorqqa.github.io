@@ -36,7 +36,7 @@ self.addEventListener("activate", event => {
             return Promise.all(
 
                 cacheNames
-                    .filter(cacheName => cacheName !== CACHE_NAME)
+                    .filter(cacheName => cacheName.startsWith("egor-melnikoff-v") && cacheName !== CACHE_NAME)
                     .map(cacheName => caches.delete(cacheName))
 
             );
@@ -62,6 +62,12 @@ self.addEventListener("fetch", event => {
         return;
     }
 
+    // У AI Vision свой Service Worker и свой кеш.
+    const url = new URL(event.request.url);
+    if (url.origin === self.location.origin &&
+        (url.pathname === "/vision" || url.pathname.startsWith("/vision/"))) {
+        return;
+    }
 
     event.respondWith(
 
@@ -92,7 +98,7 @@ self.addEventListener("fetch", event => {
                 // Если интернета нет —
                 // пытаемся взять старую версию
 
-                return caches.match(event.request);
+                return caches.open(CACHE_NAME).then(cache => cache.match(event.request));
 
             })
 
