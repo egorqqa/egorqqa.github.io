@@ -1,20 +1,14 @@
-import {acquire,attach,release,region,snapshot,sample,moved,cameraError} from './camera.js';
+import {acquire,attach,release,region,snapshot,cameraError} from './camera.js';
 import {prepare,recognize,stopOCR} from './ocr.js';
-import {draw} from './overlay.js';
-import {identity,readable,cacheKey,AnswerCache} from './question.js';
+import {geometry,draw} from './overlay.js';
+import {readable,cacheKey,AnswerCache} from './question.js';
 import {ask,configured} from './llm.js';
 import {loadSettings,persist,settingsPanel} from './settings.js';
 import {registerPWA} from './pwa.js';
 
 const $=selector=>document.querySelector(selector);
-const video=$('video'),marks=$('#marks'),cache=new AnswerCache();
-const dialog=$('#resultDialog');
-const idle='Здесь появится ответ после анализа';
-const state={
-  s:loadSettings(),session:null,live:false,track:null,generation:0,
-  timer:0,motion:0,busy:false,reference:null,previous:null,
-  question:'',presented:'',count:0,request:null,last:null,frame:null,failed:false
-};
+const video=$('video'),photo=$('#photo'),marks=$('#marks'),cache=new AnswerCache();
+const state={s:loadSettings(),session:null,track:null,live:false,shot:null};
 let toastTimer;
 function toast(message){
   clearTimeout(toastTimer);
@@ -22,117 +16,88 @@ function toast(message){
   $('#toast').hidden=false;
   toastTimer=setTimeout(()=>$('#toast').hidden=true,3600);
 }
-function status(message,icon=state.live?'scan':'camoff'){
+function status(message,icon='scan'){
   $('#status span').textContent=message;
   $('#status use').setAttribute('href','#'+icon);
 }
-function answer(text=idle,style='',note=''){
+function answer(text='Сделайте снимок, чтобы получить ответ',style='',note=''){
   $('#answer').className=style;
   $('#answer').textContent=text;
   $('#explain').textContent=note;
   $('#explain').hidden=!note;
   $('#connect').hidden=true;
-  $('#openResult').hidden=style!=='ready';
-}
-function showResult(){
-  const result=state.last;
-  if(!state.live || dialog.open || result?.status!=='answered') return;
-  const items=result.options.length?result.options:[result.answer];
-  $('#resultText').replaceChildren(...items.map(text=>{
-    const row=document.createElement('p');
-    row.textContent=text;
-    if(result.options.length) row.className='choice';
-    return row;
-  }));
-  $('#resultNote').textContent=$('#explain').textContent;
-  clearTimeout(state.timer);
-  state.presented=state.question;
-  dialog.showModal();
-  $('.resultBody').scrollTop=0;
-}
-$('#openResult').onclick=showResult;
-$('#dismissResult').onclick=()=>dialog.close();
-dialog.onclose=()=>{
-  $('#resultText').replaceChildren();
-  $('#resultNote').textContent='';
-  checkMotion();
-  schedule();
-};
-function reset(){
-  state.generation++;
-  state.request?.abort();
-  state.request=null;
-  state.count=0;
-  state.question='';
-  state.reference=state.last=state.frame=null;
-  $('#recognized').open=false;
-  $('.panel').scrollTop=0;
-  state.failed=false;
-  draw(marks);answer();
-  $('#recognized').hidden=true;
-  $('pre').textContent=$('#metrics').textContent='';
+  $('#retry').hidden=true;
 }
 function controls(){
-  const active=!!state.session;
-  $('#view').classList.toggle('live',state.live);
-  $('#start span').textContent=state.live?'Пауза':active?'Отменить':'Включить камеру';
-  $('#start use').setAttribute('href',active?'#pause':'#camera');
-  $('#capture').disabled=!state.live || state.busy;
-  $('#auto').checked=state.s.auto;
-  $('#frame').style.width=state.s.roiW+'%';
-  $('#frame').style.height=state.s.roiH+'%';
-  $('#language span').textContent=({'rus+eng':'RU + EN',rus:'RU',eng:'EN'})[state.s.lang];
+  const {live,session,shot,s}=state;
+  $('#view').classList.toggle('live',live || !!shot);
+  $('#view').classList.toggle('frozen',!!shot);
+  photo.hidden=!shot;
+  $('#start').hidden=live;
+  $('#start span').textContent=shot?'Новый снимок':session?'Отменить':'Включить камеру';
+  $('#start use').setAttribute('href',session?'#pause':'#camera');
+  $('#capture').hidden=$('#flash').hidden=$('#stop').hidden=!live;
+  $('#capture').disabled=!live || !!state.track?.muted;
+  $('#frame').style.width=s.roiW+'%';
+  $('#frame').style.height=s.roiH+'%';
+  $('#language span').textContent=({'rus+eng':'RU + EN',rus:'RU',eng:'EN'})[s.lang];
 }
 function network(){
-  const online=navigator.onLine;
-  $('#network').classList.toggle('off',!online);
-  $('#network').textContent=online?'Онлайн':'Офлайн';
-  if(state.live && state.failed && online) invalidate();
+  $('#network').classList.toggle('off',!navigator.onLine);
+  $('#network').textContent=navigator.onLine?'Онлайн':'Офлайн';
 }
-function stop(message='Пауза'){
-  dialog.close();
-  state.presented='';
+function releaseCamera(){
   state.session?.abort();
-  clearTimeout(state.timer);clearInterval(state.motion);
+  state.session=state.track=null;
+  state.live=false;
   release(video.srcObject);
   video.srcObject=null;
-  state.session=state.track=state.previous=null;
-  state.live=false;
   $('#flash').disabled=true;
   $('#flash').setAttribute('aria-pressed','false');
   $('#zoom').hidden=true;
-  $('#hint').textContent='Наведите камеру на вопрос';
-  reset();status(message);controls();
 }
-function invalidate(){
-  if(!state.live) return;
-  reset();
-  state.previous=null;
-  status('Камера включена','camera');
-  $('#hint').textContent=state.s.auto?'Удерживайте камеру неподвижно':'Нажмите кнопку сканирования';
-  schedule(450);
+function stop(message='Камера выключена'){
+  releaseCamera();
+  const shot=state.shot;
+  state.shot=null;
+  shot?.request?.abort();
+  if(shot?.reading) stopOCR();
+  photo.width=photo.height=0;
+  draw(marks);
+  $('#recognized').open=false;
+  $('#recognized').hidden=true;
+  $('pre').textContent=$('#metrics').textContent='';
+  $('.panel').scrollTop=0;
+  $('#hint').textContent='Наведите камеру на вопрос';
+  answer();status(message,'camoff');controls();
 }
 async function start(){
+  stop();
   const session=state.session=new AbortController();
   const valid=()=>state.session===session;
-  controls();answer();status('Запрашиваем доступ','camera');
+  controls();status('Запрашиваем доступ','camera');
   try{
     const stream=await acquire();
     if(!valid()){release(stream);return}
     const track=state.track=stream.getVideoTracks()[0];
     track.onended=()=>{if(valid()){stop('Потерян сигнал');answer('Камера отключилась. Запустите её снова.','error')}};
-    track.onmute=()=>{if(valid()&&state.live){reset();status('Нет сигнала')}};
-    track.onunmute=()=>{if(valid()) invalidate()};
+    track.onmute=()=>{if(valid()){controls();status('Нет сигнала')}};
+    track.onunmute=()=>{if(valid()){controls();status('Камера включена','camera')}};
     await attach(video,stream,session.signal);
     if(!valid()) return;
-    state.live=true;
     const caps=track.getCapabilities?.()||{};
+    if(caps.focusMode?.includes('continuous')){
+      try{await track.applyConstraints({advanced:[{focusMode:'continuous'}]})}catch{}
+      if(!valid()) return;
+    }
+    state.live=true;
     $('#flash').disabled=!caps.torch;
     $('#zoom').disabled=false;
     $('#zoom').hidden=!(caps.zoom && caps.zoom.max>caps.zoom.min);
     $('#zoom').textContent=(track.getSettings().zoom||1)+'×';
-    controls();invalidate();
-    state.motion=setInterval(checkMotion,240);
+    $('#hint').textContent='Поместите весь вопрос в рамку';
+    status('Камера включена','camera');
+    controls();
   }catch(e){
     if(valid()){stop('Камера недоступна');answer(cameraError(e),'error')}
   }
@@ -150,7 +115,6 @@ async function adjust(key,value,el){
     if(key==='torch') el.setAttribute('aria-pressed',String(actual));
     else el.textContent=Number(actual.toFixed(1))+'×';
     el.disabled=false;
-    invalidate();
   }catch{
     if(track===state.track) toast('Камера не поддерживает эту настройку');
   }
@@ -163,155 +127,148 @@ $('#zoom').onclick=e=>{
   adjust('zoom',next,e.currentTarget);
 };
 
-function checkMotion(frame=state.frame){
-  if(!state.live || video.readyState<2 || state.track.muted) return;
-  const now=sample(video,region(video,state.s));
-  if(moved(now,state.previous)||moved(now,state.reference,frame)) {
-    if(state.frame||state.reference||state.question){
-      reset();status('Движение');
-      $('#hint').textContent=state.s.auto?'Держите камеру неподвижно':'Повторите сканирование';
-      schedule(650);
-    }
-  }
-  state.previous=now;
+function paint(){
+  const shot=state.shot;
+  if(!shot?.result?.ids.length || !photo.clientWidth || !photo.clientHeight){draw(marks);return}
+  const g=geometry(photo.width,photo.height,photo.clientWidth,photo.clientHeight,
+    {roiW:100,roiH:100,width:shot.width},'contain');
+  draw(marks,shot.lines.filter(l=>shot.result.ids.includes(l.id)),g,state.s.opacity);
 }
-function schedule(ms=state.s.interval*1000){
-  clearTimeout(state.timer);
-  if(state.s.auto && state.live && !state.busy && !dialog.open) state.timer=setTimeout(()=>cycle(false),ms);
-}
-function metrics(api=0,total=0,cached=false) {
-  const ms=v=>Math.round(v)+' мс';
-  $('#metrics').textContent='OCR '+ms(state.frame.elapsed)+(cached?' · из кеша':api?' · API '+ms(api):'')+
-    (total?' · всего '+ms(total):'')+(state.frame.elapsed>3000?' · Для ускорения уменьшите ширину OCR.':'');
-}
-function display(result) {
-  const {lines,g}=state.frame;
+function display(shot,result){
+  shot.result=result;
   const ok=result.status==='answered';
   const note=[result.warning,state.s.explain&&ok&&result.explanation,
     ok&&('Уверенность ИИ — '+({high:'высокая',medium:'средняя',low:'низкая'})[result.certainty]+'. Возможна ошибка.')].filter(Boolean).join(' ');
-  answer(result.options.join('\n') || result.answer,ok?'ready':'',note);
+  answer(result.answer,ok?'ready':'',note);
+  if(ok && result.options.length){
+    $('#answer').replaceChildren(...result.options.map(text=>{
+      const row=document.createElement('p');
+      row.className='choice';
+      row.textContent=text;
+      return row;
+    }));
+  }
   status(ok?'Ответ получен':'Недостаточно данных','stars');
-  draw(marks,lines.filter(l=>result.ids.includes(l.id)),g,state.s.opacity);
-  if(ok && state.presented!==state.question) showResult();
+  paint();
 }
-async function query(key,generation) {
-  const request=state.request=new AbortController();
-  const startTime=performance.now(),cycleTime=state.firstSeen;
-  status('Запрос к ИИ','stars');answer('Ищу ответ…');
-  try{
-    const result=await ask(state.s,state.frame.lines,request.signal);
-    if(generation!==state.generation || request!==state.request) return;
-    checkMotion();
-    if(generation!==state.generation) return;
-    if(state.s.cache && result.status==='answered') cache.set(key,result);
-    state.last=result;display(result);
-    metrics(performance.now()-startTime,performance.now()-cycleTime);
-  }catch(e){
-    if(generation!==state.generation || request!==state.request) return;
-    state.failed=true;draw(marks);status('Ошибка API');
-    answer(e.message,'error','Для повтора нажмите кнопку сканирования.');
-    $('#connect').hidden=false;
-  }finally{if(state.request===request) state.request=null}
-}
-function accept(frame,manual) {
-  const {lines}=frame;
-  const id=identity(lines);
-  if(!readable(frame)){
-    reset();status('Мало данных');
-    $('#hint').textContent='Приблизьте камеру и держите ровно';
-    answer('Покажите один вопрос целиком, со всеми вариантами.');
-    if(lines.length){$('#recognized').hidden=false;$('pre').textContent=lines.map(l=>l.text).join('\n')}
-    return;
-  }
-  if(id!==state.question){
-    reset();state.question=id;state.reference=frame.thumb;state.firstSeen=frame.started;
-  }
-  state.frame=frame;
-  state.count++;
-  $('#hint').textContent='Один вопрос в рамке';
-  $('#recognized').hidden=false;
-  $('pre').textContent=lines.map(l=>l.text).join('\n');
-  if(state.last){display(state.last);return}
-  if(state.request || state.failed) return;
-  metrics();
-  if(!manual && state.count<state.s.stable){
-    status('Стабилизация '+state.count+'/'+state.s.stable);
-    $('#hint').textContent='Держите камеру неподвижно';return;
-  }
-  const key=cacheKey(state.s,lines);
-  const cached=state.s.cache && cache.get(key);
-  if(cached){
-    state.last=cached;display(cached);metrics(0,performance.now()-state.firstSeen,true);return;
-  }
+async function query(shot){
+  if(!shot?.readable || shot.request || state.shot!==shot) return;
+  const key=cacheKey(state.s,shot.lines);
+  const cached=state.s.reuseAnswers && cache.get(key);
+  if(cached){display(shot,cached);$('#metrics').textContent=shot.metrics+' · из кеша';return}
   if(!configured(state.s)){
     status('Текст распознан');
-    answer(navigator.onLine?'Для ответа подключите ИИ.':'Без сети доступно распознавание текста.');
+    answer('Подключите модель в настройках для получения ответа.');
     $('#connect').hidden=false;
-    if(manual || state.count===state.s.stable) $('#recognized').open=true;
+    $('#recognized').open=true;
     return;
   }
-  if(!navigator.onLine){
-    state.failed=true;status('Нет сети');
-    answer('Текст распознан. Для нового ответа ИИ нужен интернет.');
-    $('#recognized').open=true;return;
+  if(document.hidden){
+    status('Снимок готов');
+    answer('Текст распознан. Нажмите «Отправить вопрос», чтобы получить ответ.');
+    $('#retry').textContent='Отправить вопрос';
+    $('#retry').hidden=false;
+    return;
   }
-  query(key,state.generation);
+  $('#retry').textContent='Повторить запрос';
+  if(!navigator.onLine){
+    status('Нет сети');
+    answer('Текст распознан. Когда появится интернет, повторите запрос.');
+    $('#retry').hidden=false;
+    return;
+  }
+  const request=shot.request=new AbortController();
+  const started=performance.now();
+  status('Запрос к ИИ','stars');answer('ИИ обрабатывает вопрос…');
+  try{
+    const result=await ask(state.s,shot.lines,request.signal);
+    if(shot!==state.shot || request.signal.aborted) return;
+    if(state.s.reuseAnswers && result.status==='answered') cache.set(key,result);
+    display(shot,result);
+    $('#metrics').textContent=shot.metrics+' · API '+Math.round(performance.now()-started)+' мс · всего '+Math.round(performance.now()-shot.started)+' мс';
+  }catch(e){
+    if(shot!==state.shot || request.signal.aborted) return;
+    status('Ошибка API');answer(e.message,'error');
+    $('#retry').hidden=$('#connect').hidden=false;
+  }finally{shot.request=null}
 }
-async function cycle(manual){
-  if(!state.live || state.busy || dialog.open) return;
-  clearTimeout(state.timer);
-  if(video.readyState<2 || state.track.muted){status('Нет сигнала');schedule();return}
-  if(manual){state.presented='';reset()}
-  state.busy=true;controls();
-  const current=state.generation;
-  const valid=()=>current===state.generation && state.live && !dialog.open;
+async function capture(){
+  if(!state.live || state.shot || state.track.muted || video.readyState<2) return;
+  const started=performance.now();
   let canvas;
   try{
-    if(!state.question) status('Подготовка OCR');
-    const instance=await prepare(state.s.lang,p=>{if(valid()) status('Загрузка OCR '+p+'%')});
-    if(!valid()) return;
-    if(!state.question) status('Поиск текста');
-    const started=performance.now(),g=region(video,state.s);
-    const thumb=sample(video,g);
-    state.reference??=thumb;
-    canvas=snapshot(video,g);
-    const data=await recognize(instance,canvas);
-    if(!valid()) return;
-    const frame={...data,g,thumb,started,elapsed:performance.now()-started};
-    checkMotion(frame);
-    if(valid()) accept(frame,manual);
+    canvas=snapshot(video,region(video,state.s),photo);
   }catch{
-    if(valid()){
-      stopOCR();stop('Ошибка OCR');
-      answer('Не удалось распознать кадр. Проверьте загрузку ресурсов OCR в настройках и запустите камеру снова.','error');
-    }
-  }finally{
-    if(canvas) canvas.width=0;
-    state.busy=false;controls();schedule();
+    toast('Не удалось сделать снимок. Повторите попытку.');
+    return;
   }
+  // The still is complete. Further movement, focus changes and rotation cannot change the input.
+  const shot=state.shot={started,width:canvas.width,reading:true};
+  releaseCamera();
+  controls();
+  status('Снимок сделан');
+  answer('Распознаю текст на снимке…');
+  try{
+    const instance=await prepare(state.s.lang,p=>{
+      if(shot===state.shot) status('Загрузка OCR '+p+'%');
+    });
+    if(shot!==state.shot) return;
+    status('Распознавание');
+    const data=await recognize(instance,canvas);
+    if(shot!==state.shot) return;
+    shot.lines=data.lines;
+    shot.metrics='OCR '+Math.round(performance.now()-started)+' мс';
+    $('#metrics').textContent=shot.metrics;
+    $('pre').textContent=shot.lines.map(l=>l.text).join('\n');
+    $('#recognized').hidden=!shot.lines.length;
+    shot.readable=readable(data);
+    if(!shot.readable){
+      status('Мало данных');
+      answer('Сделайте новый снимок. Убедитесь, что вопрос и все варианты видны чётко.');
+      $('#recognized').open=!!shot.lines.length;
+      return;
+    }
+  }catch{
+    if(shot===state.shot){
+      stopOCR();status('Ошибка OCR');
+      answer('Не удалось распознать снимок. Проверьте загрузку ресурсов OCR в настройках.','error');
+    }
+    return;
+  }finally{
+    canvas.width=0;
+    shot.reading=false;
+  }
+  await query(shot);
 }
 
-function store(){
-  if(!persist(state.s)) toast('Изменения действуют только до закрытия страницы');
-}
 const open=settingsPanel({
   current:()=>state.s,clear:()=>cache.clear(),toast,
   save:s=>{
-    if(s.lang!==state.s.lang && !state.busy) stopOCR();
-    cache.clear();state.s=s;store();controls();
+    if(s.lang!==state.s.lang) stopOCR();
+    cache.clear();state.s=s;
+    if(!persist(s)) toast('Изменения действуют только до закрытия страницы');
+    controls();
   }
 });
-function preferences(lang=false){if(state.session) stop();open(lang)}
+function preferences(lang=false){stop();open(lang)}
 $('#settings').onclick=$('#connect').onclick=()=>preferences();
 $('#language').onclick=()=>preferences(true);
 $('#start').onclick=()=>state.session?stop():start();
-$('#capture').onclick=()=>cycle(true);
-$('#auto').onchange=e=>{state.s.auto=e.target.checked;store();invalidate()};
+$('#stop').onclick=()=>stop();
+$('#capture').onclick=capture;
+$('#retry').onclick=()=>query(state.shot);
 window.addEventListener('online',network);
 window.addEventListener('offline',network);
-video.addEventListener('resize',invalidate);
-window.addEventListener('orientationchange',invalidate);
-new ResizeObserver(invalidate).observe(video);
-document.addEventListener('visibilitychange',()=>{if(document.hidden && state.session) stop()});
+new ResizeObserver(paint).observe(photo);
+document.addEventListener('visibilitychange',()=>{
+  if(!document.hidden) return;
+  if(state.session) stop();
+  const shot=state.shot;
+  if(shot?.request){
+    shot.request.abort();
+    status('Запрос остановлен');answer('Повторите запрос для этого снимка.');
+    $('#retry').hidden=false;
+  }
+});
 window.addEventListener('pagehide',()=>{stop();stopOCR();state.s.secret='';$('#form').elements.secret.value='';cache.clear()});
 controls();network();registerPWA();

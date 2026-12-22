@@ -1,7 +1,6 @@
 import {decode,endpoint} from '../llm.js';
 import {identity,readable,AnswerCache} from '../question.js';
 import {geometry,project} from '../overlay.js';
-import {moved} from '../camera.js';
 import {prepare,recognize,stopOCR} from '../ocr.js';
 
 let count=0;
@@ -26,7 +25,7 @@ try{
     const ids=f.expected.correct_options.flatMap(o=>o.line_ids);
     check(out.ids.join()===ids.join() && !out.warning,f.id+' · выбранные строки');
     const printed=f.expected.correct_options.map(o=>o.line_ids.map(id=>f.lines[Number(id.slice(1))-1]).join(' '));
-    check(JSON.stringify(out.options)===JSON.stringify(printed),f.id+' · текст вариантов в диалоге');
+    check(JSON.stringify(out.options)===JSON.stringify(printed),f.id+' · текст вариантов под снимком');
     check(out.status===f.expected.status && (out.status!=='answered'||out.answer===f.expected.answer),f.id+' · ответ');
     check(readable({lines,confidence:95})===(out.status!=='insufficient_data'),f.id+' · полнота вопроса');
     if(ids.length){
@@ -50,10 +49,6 @@ try{
   check(cache.get(0)===undefined&&cache.get(100)===100,'Размер кеша');
   const now=Date.now;
   try{Date.now=()=>now()+1800001;check(cache.get(100)===undefined,'TTL')}finally{Date.now=now}
-  check(moved([0,0],[90,90])&&!moved([4,3],[6,7]),'Движение');
-  const white=new Uint8Array(1024).fill(255),marked=white.slice();
-  marked.fill(60,0,6);
-  check(moved(white,marked,{g:{cw:320,ch:320},lines:[{bbox:{x0:0,x1:100,y0:0,y1:20}}]}),'Смена текста на пустом листе');
   for(const [vw,vh,w,h] of [[1920,1080,360,540],[720,1280,740,330],[1280,720,640,360]]){
     for(const fit of ['cover','contain']) for(const mirror of [false,true]){
       const g=geometry(vw,vh,w,h,{width:640,roiW:85,roiH:65},fit,mirror);

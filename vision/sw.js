@@ -1,4 +1,4 @@
-const VERSION='1.1.0';
+const VERSION='1.2.0';
 const prefix='ai-vision:'+self.registration.scope+':';
 const name=prefix+VERSION;
 const shell=['./','index.html','styles.css','app.js','camera.js','ocr.js','question.js','llm.js','settings.js','overlay.js','pwa.js',

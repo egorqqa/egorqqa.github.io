@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ru" data-release="1.1.0">
+<html lang="ru" data-release="1.2.0">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -40,6 +40,7 @@
         <video playsinline muted autoplay></video>
         <div id="frame" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
         <img id="art" src="./scan.svg" alt="">
+        <canvas id="photo" aria-label="Снимок вопроса" hidden></canvas>
         <canvas id="marks" aria-hidden="true"></canvas>
         <div class="hud">
           <span id="status" role="status"><svg><use href="#camoff"/></svg><span>Камера выключена</span></span>
@@ -50,31 +51,23 @@
       <div class="results">
         <section class="panel">
           <div class="row"><svg class="spark"><use href="#stars"/></svg><h2>Ответ ИИ</h2>
-            <label class="toggle">Автоанализ<input type="checkbox" id="auto" checked></label>
           </div>
-          <div id="answer" aria-live="polite">Здесь появится ответ после анализа</div>
+          <div id="answer" aria-live="polite">Сделайте снимок, чтобы получить ответ</div>
           <div id="explain" hidden></div>
-          <button id="openResult" aria-haspopup="dialog" aria-controls="resultDialog" hidden>Открыть ответ</button>
+          <button id="retry" hidden>Повторить запрос</button>
           <button id="connect" hidden>Настроить подключение</button>
           <details id="recognized" hidden><summary>Распознанный текст</summary><pre></pre><small id="metrics"></small></details>
         </section>
         <div class="controls">
-          <button class="square" id="flash" title="Фонарик" aria-label="Фонарик" aria-pressed="false" disabled><svg><use href="#bolt"/></svg></button>
+          <button class="square" id="flash" title="Фонарик" aria-label="Фонарик" aria-pressed="false" disabled hidden><svg><use href="#bolt"/></svg></button>
           <button class="primary" id="start"><svg><use href="#camera"/></svg><span>Включить камеру</span></button>
-          <button class="square" id="capture" title="Анализировать сейчас" aria-label="Анализировать сейчас" disabled><svg><use href="#scan"/></svg></button>
+          <button class="primary" id="capture" hidden><svg><use href="#camera"/></svg>Сделать снимок</button>
+          <button class="square" id="stop" title="Выключить камеру" aria-label="Выключить камеру" hidden><svg><use href="#pause"/></svg></button>
         </div>
         <p class="privacy"><svg><use href="#shield"/></svg>ИИ получает только текст, без фото и видео.</p>
       </div>
     </div>
   </main>
-  <dialog id="resultDialog" aria-labelledby="resultTitle" aria-describedby="resultText resultNote">
-    <div class="row"><svg class="spark" aria-hidden="true"><use href="#stars"/></svg><h2 id="resultTitle">Ответ ИИ</h2></div>
-    <div class="resultBody">
-      <div id="resultText"></div>
-      <p id="resultNote"></p>
-    </div>
-    <button class="primary" id="dismissResult" autofocus>Закрыть</button>
-  </dialog>
   <dialog id="prefs" aria-labelledby="prefs-title">
     <form id="form" autocomplete="off">
       <header><button type="button" class="square" id="close" aria-label="Закрыть без сохранения"><svg><use href="#back"/></svg></button><h1 id="prefs-title">Настройки</h1></header>
@@ -91,10 +84,7 @@
       </fieldset>
       <fieldset><legend>Камера и распознавание</legend>
         <label>Язык текста<select name="lang"><option value="rus+eng">Русский и английский</option><option value="rus">Русский</option><option value="eng">English</option></select></label>
-        <label class="toggle">Автоанализ<input type="checkbox" name="auto"></label>
-        <div class="pair"><label>Интервал<select name="interval"><option value="1">1 с</option><option value="2">2 с</option><option value="3">3 с</option><option value="4">4 с</option><option value="5">5 с</option></select></label>
-        <label>Ширина OCR<select name="width"><option value="640">640 px</option><option value="1280">1280 px</option><option value="1920">1920 px</option></select></label></div>
-        <label>Стабилизация<select name="stable"><option value="2">Два совпадения</option><option value="3">Три совпадения</option><option value="1">Один кадр</option></select></label>
+        <label>Ширина OCR<select name="width"><option value="640">640 px</option><option value="1280">1280 px</option><option value="1920">1920 px</option></select></label>
         <label>Ширина рамки <output></output><input name="roiW" type="range" min="55" max="95" step="5"></label>
         <label>Высота рамки <output></output><input name="roiH" type="range" min="35" max="80" step="5"></label>
         <label>Прозрачность подсветки <output></output><input name="opacity" type="range" min="5" max="80" step="5"></label>
@@ -102,7 +92,7 @@
       </fieldset>
       <fieldset><legend>Ответы</legend>
         <label class="toggle">Краткое объяснение<input type="checkbox" name="explain"></label>
-        <label class="toggle">Кеш ответов в памяти<input type="checkbox" name="cache"></label>
+        <label class="toggle">Кеш ответов в памяти<input type="checkbox" name="reuseAnswers"></label>
         <button type="button" id="clearCache">Очистить кеш ответов</button>
         <label>Таймаут API, с<input type="number" name="timeout" min="5" max="120" required></label>
         <details><summary>Системный промпт</summary><textarea name="prompt" aria-label="Системный промпт" rows="9" maxlength="5000" required></textarea>

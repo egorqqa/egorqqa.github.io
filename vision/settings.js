@@ -2,8 +2,8 @@ import {PROMPT,ask,endpoint} from './llm.js';
 const KEY='ai-vision:settings:1:'+new URL('./',import.meta.url).pathname;
 const defaults={
   provider:'DeepSeek',mode:'direct',base:'https://api.deepseek.com',proxy:'',model:'deepseek-flash',
-  lang:'rus+eng',auto:true,interval:2,width:1280,stable:2,roiW:85,roiH:65,opacity:35,
-  explain:false,cache:true,timeout:30,prompt:PROMPT
+  lang:'rus+eng',width:1280,roiW:85,roiH:65,opacity:35,
+  explain:false,reuseAnswers:false,timeout:30,prompt:PROMPT
 };
 export function loadSettings(){
   const s={...defaults,secret:''};
