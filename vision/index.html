@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ru" data-release="1.0.0">
+<html lang="ru" data-release="1.1.0">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -54,6 +54,7 @@
           </div>
           <div id="answer" aria-live="polite">Здесь появится ответ после анализа</div>
           <div id="explain" hidden></div>
+          <button id="openResult" aria-haspopup="dialog" aria-controls="resultDialog" hidden>Открыть ответ</button>
           <button id="connect" hidden>Настроить подключение</button>
           <details id="recognized" hidden><summary>Распознанный текст</summary><pre></pre><small id="metrics"></small></details>
         </section>
@@ -66,6 +67,14 @@
       </div>
     </div>
   </main>
+  <dialog id="resultDialog" aria-labelledby="resultTitle" aria-describedby="resultText resultNote">
+    <div class="row"><svg class="spark" aria-hidden="true"><use href="#stars"/></svg><h2 id="resultTitle">Ответ ИИ</h2></div>
+    <div class="resultBody">
+      <div id="resultText"></div>
+      <p id="resultNote"></p>
+    </div>
+    <button class="primary" id="dismissResult" autofocus>Закрыть</button>
+  </dialog>
   <dialog id="prefs" aria-labelledby="prefs-title">
     <form id="form" autocomplete="off">
       <header><button type="button" class="square" id="close" aria-label="Закрыть без сохранения"><svg><use href="#back"/></svg></button><h1 id="prefs-title">Настройки</h1></header>

@@ -8,11 +8,12 @@ import {registerPWA} from './pwa.js';
 
 const $=selector=>document.querySelector(selector);
 const video=$('video'),marks=$('#marks'),cache=new AnswerCache();
+const dialog=$('#resultDialog');
 const idle='Здесь появится ответ после анализа';
 const state={
   s:loadSettings(),session:null,live:false,track:null,generation:0,
   timer:0,motion:0,busy:false,reference:null,previous:null,
-  question:'',count:0,request:null,last:null,frame:null,failed:false
+  question:'',presented:'',count:0,request:null,last:null,frame:null,failed:false
 };
 let toastTimer;
 function toast(message){
@@ -31,7 +32,32 @@ function answer(text=idle,style='',note=''){
   $('#explain').textContent=note;
   $('#explain').hidden=!note;
   $('#connect').hidden=true;
+  $('#openResult').hidden=style!=='ready';
 }
+function showResult(){
+  const result=state.last;
+  if(!state.live || dialog.open || result?.status!=='answered') return;
+  const items=result.options.length?result.options:[result.answer];
+  $('#resultText').replaceChildren(...items.map(text=>{
+    const row=document.createElement('p');
+    row.textContent=text;
+    if(result.options.length) row.className='choice';
+    return row;
+  }));
+  $('#resultNote').textContent=$('#explain').textContent;
+  clearTimeout(state.timer);
+  state.presented=state.question;
+  dialog.showModal();
+  $('.resultBody').scrollTop=0;
+}
+$('#openResult').onclick=showResult;
+$('#dismissResult').onclick=()=>dialog.close();
+dialog.onclose=()=>{
+  $('#resultText').replaceChildren();
+  $('#resultNote').textContent='';
+  checkMotion();
+  schedule();
+};
 function reset(){
   state.generation++;
   state.request?.abort();
@@ -64,6 +90,8 @@ function network(){
   if(state.live && state.failed && online) invalidate();
 }
 function stop(message='Пауза'){
+  dialog.close();
+  state.presented='';
   state.session?.abort();
   clearTimeout(state.timer);clearInterval(state.motion);
   release(video.srcObject);
@@ -149,7 +177,7 @@ function checkMotion(frame=state.frame){
 }
 function schedule(ms=state.s.interval*1000){
   clearTimeout(state.timer);
-  if(state.s.auto && state.live && !state.busy) state.timer=setTimeout(()=>cycle(false),ms);
+  if(state.s.auto && state.live && !state.busy && !dialog.open) state.timer=setTimeout(()=>cycle(false),ms);
 }
 function metrics(api=0,total=0,cached=false) {
   const ms=v=>Math.round(v)+' мс';
@@ -161,9 +189,10 @@ function display(result) {
   const ok=result.status==='answered';
   const note=[result.warning,state.s.explain&&ok&&result.explanation,
     ok&&('Уверенность ИИ — '+({high:'высокая',medium:'средняя',low:'низкая'})[result.certainty]+'. Возможна ошибка.')].filter(Boolean).join(' ');
-  answer(result.answer,ok?'ready':'',note);
+  answer(result.options.join('\n') || result.answer,ok?'ready':'',note);
   status(ok?'Ответ получен':'Недостаточно данных','stars');
   draw(marks,lines.filter(l=>result.ids.includes(l.id)),g,state.s.opacity);
+  if(ok && state.presented!==state.question) showResult();
 }
 async function query(key,generation) {
   const request=state.request=new AbortController();
@@ -229,13 +258,13 @@ function accept(frame,manual) {
   query(key,state.generation);
 }
 async function cycle(manual){
-  if(!state.live || state.busy) return;
+  if(!state.live || state.busy || dialog.open) return;
   clearTimeout(state.timer);
   if(video.readyState<2 || state.track.muted){status('Нет сигнала');schedule();return}
-  if(manual) reset();
+  if(manual){state.presented='';reset()}
   state.busy=true;controls();
   const current=state.generation;
-  const valid=()=>current===state.generation && state.live;
+  const valid=()=>current===state.generation && state.live && !dialog.open;
   let canvas;
   try{
     if(!state.question) status('Подготовка OCR');

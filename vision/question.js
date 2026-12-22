@@ -59,13 +59,14 @@ export function validate(data,id,lines) {
     (status==='answered' && !nonempty(answer)) ||
     !chosen.every(o=>o && typeof o.label==='string' && nonempty(o.text) &&
       Array.isArray(o.line_ids) && o.line_ids.every(nonempty))) throw new Error('Формат ответа ИИ неверен. Повторите анализ.');
-  const result={answer,explanation,certainty,status,ids:[],warning:''};
+  const result={answer,explanation,certainty,status,ids:[],options:[],warning:''};
   if(status!=='answered') return {...result,answer:status==='ambiguous'?'Вопрос неоднозначен. Оставьте в рамке один вопрос.':'Виден не весь вопрос. Покажите его целиком.'};
   const warn=()=>({...result,ids:[],warning:'Не удалось точно сопоставить строки. Проверьте ответ по тексту.'});
   if(type==='open') return chosen.length?warn():result;
   if(type==='unknown'||!chosen.length || (type!=='multiple' && chosen.length!==1)) return warn();
   const options=parse(lines);
   const seen=new Set();
+  const selected=[];
   for(const opt of chosen) {
     const ids=opt.line_ids;
     const indexes=ids.map(key=>lines.findIndex(l=>l.id===key));
@@ -80,6 +81,8 @@ export function validate(data,id,lines) {
       if(normalize(text)!==normalize(opt.text) || /[?？]/.test(text)) return warn();
     }
     for(const key of ids) seen.add(key);
+    // Keep the printed label and the entire option, even if answer is just a letter.
+    selected.push(indexes.map(i=>lines[i].text.trim()).join(' '));
   }
-  return {...result,ids:[...seen]};
+  return {...result,ids:[...seen],options:selected};
 }

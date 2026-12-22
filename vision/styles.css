@@ -102,6 +102,16 @@ footer{top:auto;bottom:0;padding-bottom:max(14px,env(safe-area-inset-bottom))}
 #toast{position:fixed;bottom:7%;left:50%;width:max-content;max-width:90%;transform:translateX(-50%);box-shadow:0 6px 28px #0006}
 #update{margin-bottom:10px}
 #restart{display:inline}
+#openResult{background:none;border:0;padding:0;color:#c1a8ff;font-size:.94rem}
+#resultDialog{width:min(440px,100% - 32px);max-height:88dvh;height:fit-content;padding:22px;border:1px solid #39344e;border-radius:24px;background:var(--panel);box-shadow:0 20px 70px #0008}
+#resultDialog[open]{display:flex;flex-direction:column;gap:20px}
+#resultDialog::backdrop{background:#070611b8;backdrop-filter:blur(4px)}
+.resultBody{overflow:auto;overflow-wrap:anywhere;overscroll-behavior:contain}
+#resultText{display:grid;gap:10px;font-size:1.32rem;line-height:1.4;font-weight:750;white-space:pre-wrap}
+#resultText .choice{padding:14px 16px;border:1px solid #397463;background:#16332e;color:#a6f6cf;border-radius:14px}
+#resultNote{margin-top:16px;font-size:.9375rem;color:#c7c5d6;white-space:pre-wrap}
+#dismissResult{flex:none;width:100%;min-height:50px}
+@media(max-height:460px){#resultDialog{gap:12px;padding:14px 18px}}
 @media(min-width:700px) and (min-height:800px){main{padding-block:26px;max-height:1100px}header{margin-bottom:22px}:root{--gap:20px;--control:66px}.panel{padding:18px 24px 27px}}
 @media(max-width:600px){
  :root{--control:56px;--gap:14px;--radius:20px}

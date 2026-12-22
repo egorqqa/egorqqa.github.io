@@ -25,6 +25,8 @@ try{
     const out=decode(raw,f.id,lines);
     const ids=f.expected.correct_options.flatMap(o=>o.line_ids);
     check(out.ids.join()===ids.join() && !out.warning,f.id+' · выбранные строки');
+    const printed=f.expected.correct_options.map(o=>o.line_ids.map(id=>f.lines[Number(id.slice(1))-1]).join(' '));
+    check(JSON.stringify(out.options)===JSON.stringify(printed),f.id+' · текст вариантов в диалоге');
     check(out.status===f.expected.status && (out.status!=='answered'||out.answer===f.expected.answer),f.id+' · ответ');
     check(readable({lines,confidence:95})===(out.status!=='insufficient_data'),f.id+' · полнота вопроса');
     if(ids.length){
@@ -32,7 +34,7 @@ try{
         const bad=JSON.parse(raw);
         bad.correct_options[0][field]=field==='text'?'unrelated':['L999'];
         const result=decode(JSON.stringify(bad),f.id,lines);
-        check(!result.ids.length && result.warning,f.id+' · отказ при ошибке '+field);
+        check(!result.ids.length && !result.options.length && result.warning,f.id+' · отказ при ошибке '+field);
       }
     }
   }
