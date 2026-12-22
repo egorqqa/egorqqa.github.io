@@ -8,7 +8,7 @@ body:has(dialog[open]){overflow:hidden}
 svg{width:24px;height:24px;stroke:currentColor;stroke-width:1.9;fill:none;stroke-linecap:round;stroke-linejoin:round;flex:none}
 button,select,input,textarea{font:inherit;color:inherit;accent-color:#9064ff}
 button,select,summary,input[type=checkbox],input[type=range]{cursor:pointer;touch-action:manipulation}
-button,.row,header,.hud,.hint,#status,.controls,.privacy{display:flex;align-items:center}
+button,.row,header,.hud,.hint,#status,.controls{display:flex;align-items:center}
 button{border:1px solid var(--line);border-radius:16px;min-height:44px;background:#1a1a25;justify-content:center;gap:10px;font-weight:700;transition:filter .15s,transform .15s}
 button:enabled:hover{filter:brightness(1.17)}
 button:enabled:active{transform:scale(.97)}
@@ -25,17 +25,17 @@ header svg{width:22px;height:22px}
 #network:before{content:"";width:8px;height:8px;border-radius:50%;background:#50daa0;box-shadow:0 0 10px #50daa043}
 #network.off:before{background:#ffbb69;box-shadow:none}
 .workspace,.results{display:flex;flex-direction:column;gap:var(--gap)}
-.workspace{flex:auto}
+.workspace{flex:auto;min-height:0}
+.results{flex:none}
 #view{isolation:isolate;position:relative;overflow:hidden;border-radius:calc(var(--radius) + 4px);flex:auto;min-height:310px;background:radial-gradient(ellipse at center,#241c43,#141321 72%,#12121c)}
 #view:after,#view:before,video{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 #view:before{content:"";background-image:linear-gradient(#ad94ff0d 1px,transparent 1px),linear-gradient(90deg,#ad94ff0d 1px,transparent 1px);background-size:36px 36px;background-position:center;mask-image:radial-gradient(ellipse,#000 38%,#0003)}
 #view:after{content:"";box-shadow:inset 0 0 0 1px #ffffff18;border-radius:inherit}
 video{object-fit:cover;visibility:hidden}
 .live video{visibility:visible}
-#view.live{flex:none;height:clamp(310px,100dvh - 438px,640px)}
+#view.live{flex:1 1 0;height:auto;max-height:640px}
 .live + .results .panel{max-height:max(210px,35dvh);overflow:auto}
 .live + .results .row{position:sticky;top:-10px;background:var(--panel);box-shadow:0 -16px var(--panel)}
-@media(min-height:720px) and (max-width:600px){#view.live{height:calc(100dvh - 390px)}}
 @media(orientation:landscape) and (max-height:570px) and (min-width:600px){
  #view.live{height:calc(100dvh - 78px);align-self:start;position:sticky;top:8px}
 }
@@ -70,10 +70,11 @@ input[type=checkbox]:checked:before{transform:translateX(18px)}
 pre{margin-top:8px;color:#c7c5d6;white-space:pre-wrap;font:inherit}
 summary,#connect,#restore,#restart{color:#bfa6ff;font-size:.94rem;line-height:44px}
 #connect,#restore,#restart{padding:0;background:transparent;border:0}
+#shortcutResult{display:block;line-height:1.45;overflow-wrap:anywhere}
+.shortcut-preview{display:flex;align-items:center;gap:12px}
+.shortcut-preview img{width:52px;height:52px;border-radius:14px;flex:none}
 .controls{gap:14px}
 .primary{min-height:var(--control);flex:auto;border:1px solid #ffffff20;background:linear-gradient(105deg,#9265fa,#7643ed);box-shadow:0 5px 25px #7440f02b,inset 0 1px #ffffff20;border-radius:18px;font-size:1.06rem;letter-spacing:-.01em}
-.privacy{gap:6px;justify-content:center;text-align:center;font-size:.8125rem;color:#9b99ad;text-wrap:balance}
-.privacy svg{width:16px;height:16px}
 dialog{background:#0e0e16;color:inherit;border:1px solid var(--line);width:min(100%,550px);padding:0;max-height:96dvh;border-radius:24px;overscroll-behavior:contain}
 dialog::backdrop{background:#060611c9;backdrop-filter:blur(6px)}
 form{padding:0 16px}
@@ -97,7 +98,7 @@ footer{top:auto;bottom:0;padding-bottom:max(14px,env(safe-area-inset-bottom))}
 #photo{position:absolute;inset:15% 3%;width:94%;height:70%;object-fit:contain;pointer-events:none}
 #view.frozen video{visibility:hidden}
 #view.frozen #frame,#view.frozen .hint{display:none}
-#view.frozen{background:#101018;min-height:235px;height:clamp(235px,42dvh,520px)}
+#view.frozen{flex:none;background:#101018;min-height:235px;height:clamp(235px,42dvh,520px)}
 #view.frozen .hud{top:calc(7.5% - 18px)}
 #view.frozen #photo{height:81%;top:16%;bottom:3%}
 #view.frozen + .results .panel{max-height:none;overflow:visible}
@@ -121,7 +122,6 @@ footer{top:auto;bottom:0;padding-bottom:max(14px,env(safe-area-inset-bottom))}
  .controls{gap:10px}.primary{font-size:1rem}
  dialog{max-width:100%;border:none;border-radius:0;height:100dvh;max-height:100dvh}
  form header{padding-top:max(12px,env(safe-area-inset-top))}
- .privacy{font-size:.8125rem;align-self:center}
 }
 @media(max-width:375px){.controls{gap:6px}.primary{font-size:.92rem;gap:6px}.square{width:48px}#status{font-size:.75rem;padding-inline:7px}.panel{padding-inline:12px}.row{gap:5px}}
 @media(max-height:710px){:root{--gap:10px;--control:52px}header{margin-bottom:10px}main{padding-block:8px}.panel{padding-block:6px 14px}.hint{font-size:.9rem}}

@@ -1,4 +1,5 @@
 import {PROMPT,ask,endpoint} from './llm.js';
+import {createShortcut,shortcutHelp,shortcutState} from './pwa.js';
 const KEY='ai-vision:settings:1:'+new URL('./',import.meta.url).pathname;
 const SCHEMA=2;
 const defaults={
@@ -39,6 +40,7 @@ export function settingsPanel({current,save,toast}){
   const f=form.elements;
   const notice=document.querySelector('#notice'),result=document.querySelector('#testResult');
   const test=document.querySelector('#test');
+  const shortcut=document.querySelector('#shortcut'),shortcutResult=document.querySelector('#shortcutResult');
   let check;
   function refresh(){
     const proxy=f.mode.value==='proxy';
@@ -94,6 +96,26 @@ export function settingsPanel({current,save,toast}){
     const s={...defaults,secret:''};
     fill(s);save(s);dialog.close();toast('Настройки сброшены');
   };
+  shortcut.onclick=async()=>{
+    shortcut.disabled=true;
+    shortcutResult.className='';
+    shortcutResult.textContent='Открываем установку…';
+    let outcome;
+    try{outcome=await createShortcut()}catch{outcome='manual'}
+    if(outcome==='created'){
+      shortcut.disabled=true;
+      shortcutResult.textContent='Ярлык создан. Откройте AI Vision с главного экрана телефона.';
+    }else if(outcome==='installed'){
+      shortcut.disabled=true;
+      shortcutResult.textContent='Ярлык уже создан: приложение открыто как установленное.';
+    }else if(outcome==='dismissed'){
+      shortcut.disabled=false;
+      shortcutResult.textContent='Создание ярлыка отменено. Нажмите кнопку ещё раз, чтобы добавить вручную.';
+    }else{
+      shortcut.disabled=false;
+      shortcutResult.textContent=shortcutHelp();
+    }
+  };
   test.onclick=async()=>{
     if(!form.reportValidity()) return;
     let s;
@@ -113,6 +135,10 @@ export function settingsPanel({current,save,toast}){
   };
   return ()=>{
     fill(current());
+    shortcutResult.textContent='';
+    shortcutResult.className='';
+    shortcut.disabled=shortcutState().installed;
+    if(shortcut.disabled) shortcutResult.textContent='Ярлык уже создан: приложение открыто как установленное.';
     dialog.showModal();
     dialog.scrollTop=0;
   };

@@ -1,8 +1,8 @@
-const VERSION='1.3.0';
+const VERSION='1.4.0';
 const prefix='ai-vision:'+self.registration.scope+':';
 const name=prefix+VERSION;
 const shell=['./','index.html','styles.css','app.js','camera.js','llm.js','settings.js','pwa.js',
-  'manifest.webmanifest','logo.svg','scan.svg','icons/icon-192.png','icons/icon-512.png','icons/icon-maskable-512.png',
+  'manifest.webmanifest','logo.svg','scan.svg','icons/icon-180.png','icons/icon-192.png','icons/icon-512.png','icons/icon-maskable-512.png',
   'vendor/manrope-cyrillic-wght-normal.woff2','vendor/manrope-latin-wght-normal.woff2'];
 const url=path=>new URL(path,self.registration.scope).href;
 const allowed=new Set(shell.map(url));

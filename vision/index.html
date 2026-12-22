@@ -1,14 +1,18 @@
 <!doctype html>
-<html lang="ru" data-release="1.3.0">
+<html lang="ru" data-release="1.4.0">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; worker-src 'self'; img-src 'self' data:; connect-src 'self' https:; object-src 'none'; base-uri 'none'; form-action 'none'">
   <meta name="theme-color" content="#0b0b11">
   <meta name="description" content="Сфотографируйте тест и получите ответ ИИ по снимку.">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="AI Vision">
   <title>AI Vision — ответы по фото теста</title>
   <link rel="icon" href="./icons/icon-192.png">
-  <link rel="apple-touch-icon" href="./icons/icon-192.png">
+  <link rel="apple-touch-icon" href="./icons/icon-180.png">
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="stylesheet" href="./styles.css">
   <script type="module" src="./app.js"></script>
@@ -22,7 +26,6 @@
     <symbol id="bolt" viewBox="0 0 24 24"><path d="M14 2 4 14h7l-1 8 10-12h-7z"/></symbol>
     <symbol id="pause" viewBox="0 0 24 24"><path d="M8 5v14m8-14v14" stroke-width="4"/></symbol>
     <symbol id="stars" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M10 3C8.7 10.7 8 11.6 1 13.2q-1 .4 0 .9C8 15.6 8.7 16 10 23q.45 1 1 0c1.4-7 2-7.4 9-8.9q1-.5 0-.9C13 11.6 12.4 10.7 11 3q-.5-1-1 0ZM19 0q-.8 4.7-5 5 4.3.8 5 5 .6-4.2 5-5-4.4-.5-5-5"/></symbol>
-    <symbol id="shield" viewBox="0 0 24 24"><path d="M12 2 3.7 5.5V12q0 6 8.3 10 8.3-4 8.3-10V5.5zM8.8 12l2.2 2.2 4.3-4.4"/></symbol>
     <symbol id="back" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></symbol>
   </svg>
   <main>
@@ -58,7 +61,6 @@
           <button class="primary" id="capture" hidden><svg><use href="#camera"/></svg><span>Снять</span></button>
           <button class="square" id="stop" title="Выключить камеру" aria-label="Выключить камеру" hidden><svg><use href="#pause"/></svg></button>
         </div>
-        <p class="privacy"><svg><use href="#shield"/></svg>В ИИ отправляется только сделанный снимок. Видео не записывается.</p>
       </div>
     </div>
   </main>
@@ -87,6 +89,14 @@
         <details><summary>Системный промпт</summary><textarea name="prompt" aria-label="Системный промпт" rows="6" maxlength="5000" required></textarea>
           <button type="button" id="restore">Восстановить стандартный</button>
         </details>
+      </fieldset>
+      <fieldset><legend>Ярлык на главном экране</legend>
+        <div class="shortcut-preview">
+          <img src="./icons/icon-192.png" width="52" height="52" alt="Логотип AI Vision">
+          <small>Добавьте AI Vision на главный экран телефона. Значок ярлыка — логотип приложения.</small>
+        </div>
+        <button type="button" id="shortcut">Создать ярлык</button>
+        <output id="shortcutResult" aria-live="polite"></output>
       </fieldset>
       <button type="button" id="reset">Сбросить настройки</button>
       <footer><output id="notice"></output><button class="primary" type="submit">Сохранить</button></footer>

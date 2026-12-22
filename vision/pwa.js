@@ -1,3 +1,44 @@
+const install={prompt:null,installed:false};
+
+export function isAppInstalled(){
+  return install.installed || navigator.standalone===true ||
+    matchMedia('(display-mode: fullscreen)').matches || matchMedia('(display-mode: standalone)').matches;
+}
+export function shortcutState(){
+  return {installed:isAppInstalled(),available:!!install.prompt};
+}
+export function shortcutHelp(){
+  const ua=navigator.userAgent||'';
+  const ios=/iPad|iPhone|iPod/.test(ua)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+  if(ios) return 'Нажмите «Поделиться» → «На экран „Домой“» → «Добавить». Значок — логотип AI Vision.';
+  if(/Android/i.test(ua)) return 'Нажмите ⋮ в браузере → «Установить приложение» или «Добавить на главный экран». Значок — логотип AI Vision.';
+  return 'Нажмите значок установки в адресной строке или откройте меню браузера → «Установить AI Vision». Значок — логотип AI Vision.';
+}
+export async function createShortcut(){
+  if(isAppInstalled() && !install.prompt) return 'installed';
+  if(!install.prompt) return 'manual';
+  const prompt=install.prompt;
+  install.prompt=null;
+  try{
+    await prompt.prompt();
+    const choice=await prompt.userChoice;
+    if(choice?.outcome==='accepted'){
+      install.installed=true;
+      return 'created';
+    }
+    return 'dismissed';
+  }catch{return 'manual'}
+}
+
+window.addEventListener('beforeinstallprompt',event=>{
+  event.preventDefault();
+  install.prompt=event;
+});
+window.addEventListener('appinstalled',()=>{
+  install.prompt=null;
+  install.installed=true;
+});
+
 export async function registerPWA(){
   const info=document.querySelector('#offlineInfo');
   const retry=document.querySelector('#retryCache');

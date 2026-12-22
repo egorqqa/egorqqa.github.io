@@ -70,6 +70,16 @@ try{
   }finally{globalThis.fetch=originalFetch}
   await mustFailAsync(ask(direct,'текст вместо фото',new AbortController().signal),'ask не отправляет текст вместо снимка');
 
+  const manifest=await (await fetch('../manifest.webmanifest')).json();
+  check(manifest.display==='fullscreen','Манифест открывает приложение на весь экран');
+  check(manifest.display_override?.[0]==='fullscreen'&&manifest.display_override.includes('standalone'),'Запасной полноэкранный режим');
+  const iconSizes=manifest.icons.map(icon=>icon.sizes);
+  check(['192x192','512x512'].every(size=>iconSizes.includes(size))&&manifest.icons.some(icon=>icon.purpose==='maskable'),'Иконки ярлыка из логотипа в манифесте');
+  const html=await (await fetch('../index.html')).text();
+  check(!html.includes('В ИИ отправляется только')&&!html.includes('class="privacy"'),'Подсказка внизу главного экрана убрана');
+  check(html.includes('id="shortcut"')&&html.includes('Создать ярлык'),'Кнопка создания ярлыка в настройках');
+  check((await fetch('../icons/icon-180.png')).ok,'Значок 180×180 из логотипа доступен');
+
   report.textContent=(count-errors.length)+' из '+count+' проверок прошли.'+(errors.length?'\nОшибки:\n'+errors.join('\n'):'');
 }catch(e){report.textContent='Ошибка теста · '+e.message}
 report.className='done';
